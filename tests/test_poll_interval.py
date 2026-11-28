@@ -15,7 +15,6 @@ def _fake_entry(options: dict):
             self.created_tasks: list = []
 
         def async_create_background_task(self, hass, coro, name):
-            # Simulate a running task.
             task = _FakeTask()
             self.created_tasks.append(task)
             return task
@@ -61,7 +60,6 @@ def test_set_poll_interval_restarts_stream() -> None:
     coord.async_set_poll_interval(10)
     assert coord.poll_interval == 10
     assert first_task.cancelled
-    # A new stream task must have been created.
     assert len(entry.created_tasks) == 2
     assert entry.created_tasks[-1] is not first_task
     assert entry.created_tasks[-1].done() is False

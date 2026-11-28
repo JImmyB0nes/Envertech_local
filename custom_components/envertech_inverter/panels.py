@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping
 def panel_indices(data: Mapping[str, object]) -> set[int]:
     """Return zero-based panel indices present in stream data.
 
-    Supports ``"0_power"`` (envertech-local) and ``"P1_power"`` style keys.
+    Supports numeric (``"0_power"``) and ``"P1_power"`` style keys.
     """
     indices: set[int] = set()
     for key in data:

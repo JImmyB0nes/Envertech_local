@@ -26,9 +26,6 @@ vol = pytest.importorskip("voluptuous")
 voluptuous_serialize = pytest.importorskip("voluptuous_serialize")
 
 
-# --------------------------------------------------------------------------- #
-# Minimal Home Assistant stubs
-# --------------------------------------------------------------------------- #
 class _AbortFlow(Exception):
     pass
 
@@ -105,7 +102,7 @@ def _load_config_flow(monkeypatch: pytest.MonkeyPatch, devices: list[dict]):
     )
     pkg_name = "envertech_inverter_flowtest"
     pkg = types.ModuleType(pkg_name)
-    pkg.__path__ = [str(pkg_dir)]  # type: ignore[attr-defined]
+    pkg.__path__ = [str(pkg_dir)]
     monkeypatch.setitem(sys.modules, pkg_name, pkg)
     for sub in ("config_flow", "const", "discovery", "protocol"):
         monkeypatch.delitem(sys.modules, f"{pkg_name}.{sub}", raising=False)
@@ -140,7 +137,6 @@ def _new_flow(module) -> Any:
 
 def _assert_serialisable(result: dict) -> None:
     assert result["type"] == "form"
-    # Raises ValueError on plain Python callables - exactly what HA trips over.
     voluptuous_serialize.convert(result["data_schema"])
 
 
@@ -194,7 +190,6 @@ def test_submit_uses_cached_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
 
     result = asyncio.run(run())
     assert calls["n"] == 1
-    # Only enabled adapters from HA's network settings are used.
     assert calls["source_ips"] == ["192.168.1.2"]
     assert result["type"] == "create_entry"
     assert result["data"]["unique_id"] == DEVICE["serial_number"]

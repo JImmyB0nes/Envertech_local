@@ -1,7 +1,7 @@
 """Unit tests for the dependency-free LAN discovery (no Home Assistant needed).
 
-The LOCALCON replies are decoded exactly like the old ``netifaces``-based helper
-did, but the sockets here are plain stdlib, so the whole path can be exercised
+The LOCALCON replies are decoded exactly as the device firmware documents them,
+and the sockets here are plain stdlib, so the whole path can be exercised
 against a loopback peer.
 """
 
@@ -45,7 +45,6 @@ def test_decode_wifi_response_splits_ip_mac_serial() -> None:
 
 def test_discover_on_port_collects_distinct_replies() -> None:
     async def main() -> list[dict[str, object]]:
-        # Peer that answers every datagram with a valid LOCALCON reply.
         peer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         peer.bind(("127.0.0.1", 0))
         peer.setblocking(False)
@@ -99,7 +98,6 @@ def test_discover_devices_deduplicates_across_ports(monkeypatch) -> None:
                     "source": "ethernet",
                 }
             ]
-        # Wi-Fi port reports the very same inverter.
         return [
             {
                 "ip": "10.0.0.1",

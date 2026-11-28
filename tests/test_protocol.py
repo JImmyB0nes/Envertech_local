@@ -1,7 +1,6 @@
 """Unit tests for the dependency-free protocol helpers.
 
-The helpers used to come from the ``envertech-local`` package. These tests
-assert the byte-exact and value-exact equivalence of the reimplementation so a
+Pins the byte-exact and value-exact behaviour of the frame helpers so a
 future change cannot silently alter what the sensors report.
 """
 
@@ -40,7 +39,7 @@ def _frame(panels: int, control_code: int = 4177) -> list[int]:
     ]
     for i in range(panels):
         block = [0] * 32
-        block[0:4] = [0xAA, 0xBB, 0xCC, 0xDD]  # module serial
+        block[0:4] = [0xAA, 0xBB, 0xCC, 0xDD]
         block[6:8] = [(i * 10 + 5) >> 8 & 0xFF, (i * 10 + 5) & 0xFF]
         block[8:10] = [(i * 100 + 11) >> 8 & 0xFF, (i * 100 + 11) & 0xFF]
         block[10:14] = [0, 0, (i * 1000 + 12) >> 8 & 0xFF, (i * 1000 + 12) & 0xFF]
@@ -48,23 +47,22 @@ def _frame(panels: int, control_code: int = 4177) -> list[int]:
         block[16:18] = [(i * 7 + 200) >> 8 & 0xFF, (i * 7 + 200) & 0xFF]
         block[18:20] = [0, 50]
         raw += block
-    raw += [0, 0]  # checksum + end byte
+    raw += [0, 0]
     return raw
 
 
 def test_request_frame_matches_the_protocol_spec() -> None:
     frame = protocol.build_inverter_request(SN)
     assert frame[0] == 0x68 and frame[3] == 0x68
-    assert frame[4:6] == b"\x10\x77"  # 4215 = data request
+    assert frame[4:6] == b"\x10\x77"
     assert frame[6:10].hex() == SN.lower()
     assert frame[-1] == 0x16
-    # The length field counts the whole frame, checksum and end byte included.
     assert int.from_bytes(frame[1:3], "big") == len(frame)
 
 
 def test_break_frame_and_length_field() -> None:
     frame = protocol.build_inverter_break_command(SN)
-    assert frame[4:6] == b"\x10\x41"  # 4161 = break
+    assert frame[4:6] == b"\x10\x41"
     assert frame[-1] == 0x16
     assert int.from_bytes(frame[1:3], "big") == len(frame)
 
@@ -83,7 +81,7 @@ def test_invalid_input_yields_empty_frame_instead_of_raising() -> None:
 
 def test_power_control_frame_carries_the_level() -> None:
     frame = protocol.build_inverter_powercontrol_command(SN, 42)
-    assert frame[4:6] == b"\x11\x37"  # 4407
+    assert frame[4:6] == b"\x11\x37"
     assert 42 in frame
 
 
@@ -117,7 +115,7 @@ def test_parse_handles_ack_short_and_unknown_frames() -> None:
 
 def test_header_only_frame_has_no_panels_and_no_crash() -> None:
     """A frame shorter than one module block must not raise or invent panels."""
-    raw = _frame(1)[: 20 + 32]  # header + one block, checksum/end cut off
+    raw = _frame(1)[: 20 + 32]
     data, panels, _ = protocol.parse_inverter_response(raw)
     assert panels == 0
     assert data["total_power"] == 0

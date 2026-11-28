@@ -1,34 +1,27 @@
 """Envertech inverter wire protocol (stdlib only, no third-party dependency).
 
-The integration used to depend on the ``envertech-local`` PyPI package for this.
-That package pulls in ``netifaces``, a C extension whose last release (0.11.0,
-May 2021) ships wheels only up to CPython 3.9 and whose ``setup.py`` still uses
-``distutils`` - removed in Python 3.12. On Home Assistant OS 18.4 / Core 2026.11
-(Python 3.14) the dependency therefore cannot be installed, so importing the
-library raised ``ModuleNotFoundError`` and the config flow answered with
-``500 Internal Server Error``.
+All frame handling is done with the standard library so the integration can be
+installed on any Home Assistant OS release, including builds on Python 3.12+
+where C extensions that were last released years ago cannot be built at all.
 
-The protocol helpers below are a faithful, dependency-free reimplementation of
-what the integration actually needs from that library (command building,
-checksum, module data parsing). Frame layout and scaling factors are unchanged,
-so the values reported by the sensors are identical.
-
-Original protocol library: https://pypi.org/project/envertech-local/
-(Kaiserdragon2, MIT license).
+The helpers below cover command building, the additive frame checksum, module
+data parsing, and the short command exchanges used for status reads and
+power-limit writes.
 """
 
 from __future__ import annotations
 
 import logging
 
+from .power import watts_for_code
+
 _LOGGER = logging.getLogger(__name__)
 
-# Control codes (decimal) used by the LOCALCON protocol.
-CONTROL_DATA_REQUEST = 4215  # 0x1077
-CONTROL_BREAK = 4161  # 0x1041
-CONTROL_POWER_CONTROL = 4407  # 0x1137
-CONTROL_DATA_RESPONSE = 4177  # 0x1051
-CONTROL_ACK = 4102  # 0x1006
+CONTROL_DATA_REQUEST = 4215
+CONTROL_BREAK = 4161
+CONTROL_POWER_CONTROL = 4407
+CONTROL_DATA_RESPONSE = 4177
+CONTROL_ACK = 4102
 
 END_BYTE = 0x16
 CHECKSUM_SALT = 85
@@ -65,8 +58,8 @@ def build_inverter_command(
 
     data = bytearray()
     data.append(0x68)
-    data.append(0x00)  # length placeholder (high byte)
-    data.append(0x00)  # length placeholder (low byte)
+    data.append(0x00)
+    data.append(0x00)
     data.append(0x68)
     data += control_code_bytes
     try:
@@ -77,7 +70,6 @@ def build_inverter_command(
     data += payload
     data += bytes([0x00] * payload_padding)
 
-    # Length covers everything after byte 3 plus checksum and end byte.
     total_length = len(data) + 2
     data[1] = (total_length >> 8) & 0xFF
     data[2] = total_length & 0xFF
@@ -105,6 +97,22 @@ def build_inverter_break_command(current_id_hex: str) -> bytes:
     )
 
 
+def build_inverter_status_request(current_id_hex: str) -> bytes:
+    """Status request (control code 4161 / 0x1041), answered by ``0x1006``.
+
+    Same opcode as the break command above: the inverter answers a freshly
+    opened connection that sends it with a status frame carrying the currently
+    set power limit, while on an established live-data connection the same
+    opcode closes the session. Keeping the clearer name here makes the call
+    sites self-documenting.
+    """
+    return build_inverter_command(
+        current_id_hex=current_id_hex,
+        control_code_int=CONTROL_BREAK,
+        payload_padding=10,
+    )
+
+
 def build_inverter_powercontrol_command(current_id_hex: str, level: int) -> bytes:
     """Power control command (control code 4407 / 0x1137)."""
     if not 0 <= level <= 255:
@@ -115,6 +123,38 @@ def build_inverter_powercontrol_command(current_id_hex: str, level: int) -> byte
         control_code_int=CONTROL_POWER_CONTROL,
         payload=bytes([level]),
     )
+
+
+def parse_status_response(raw: list[int]) -> int | None:
+    """Return the currently set power limit in watts from a ``0x1006`` frame.
+
+    The inverter replies to the status request (``0x1041``) with a 32-byte
+    ``0x1006`` frame whose byte 14 is the watt code currently in effect. Byte
+    10 of the same frame shape is always ``0x00`` and is *not* the code.
+
+    ``None`` is returned for frames that are too short, carry a different
+    control code or hold a code this firmware does not describe, so a status
+    read never raises and the entity simply keeps its last known value.
+    """
+    if not raw or len(raw) < 15:
+        return None
+    if int.from_bytes(raw[4:6], "big") != CONTROL_ACK:
+        return None
+    return watts_for_code(raw[14])
+
+
+def parse_power_control_ack(raw: list[int]) -> int | None:
+    """Return the watts confirmed by a ``0x1137`` acknowledgement frame.
+
+    The inverter answers the power-limit command with the same control code and
+    echoes the applied code in byte 10, so the reply can be verified against
+    what was sent instead of trusting that the write went through.
+    """
+    if not raw or len(raw) < 11:
+        return None
+    if int.from_bytes(raw[4:6], "big") != CONTROL_POWER_CONTROL:
+        return None
+    return watts_for_code(raw[10])
 
 
 def _to_int16(byte1: int, byte2: int) -> int:
@@ -210,8 +250,11 @@ def parse_inverter_response(
 
         data["firmware_version"] = f"{raw[10]}/{raw[12]}"
 
+        data["emeter_type"] = raw[14]
+        data["mi_phase"] = raw[15]
+        data["anti_backfeed_enabled"] = raw[16] == 1
+
     elif control_code == CONTROL_ACK:
-        # Command acknowledged, no payload.
         data = {}
         number_of_panels = None
 

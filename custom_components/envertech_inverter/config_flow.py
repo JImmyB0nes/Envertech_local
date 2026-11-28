@@ -13,8 +13,10 @@ from homeassistant.data_entry_flow import FlowResult
 
 from .const import (
     CONF_POLL_INTERVAL,
+    CONF_PRICE_PER_KWH,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_PORT,
+    DEFAULT_PRICE_PER_KWH,
     DISCOVERY_TIMEOUT,
     INTEGRATION_NAME,
     POLL_INTERVAL_CHOICES,
@@ -41,6 +43,9 @@ class InverterMonitorOptionsFlow(config_entries.OptionsFlow):
         current = self.config_entry.options.get(
             CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL
         )
+        price = self.config_entry.options.get(
+            CONF_PRICE_PER_KWH, DEFAULT_PRICE_PER_KWH
+        )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -48,6 +53,7 @@ class InverterMonitorOptionsFlow(config_entries.OptionsFlow):
                     vol.Required(CONF_POLL_INTERVAL, default=current): vol.In(
                         POLL_INTERVAL_CHOICES
                     ),
+                    vol.Required(CONF_PRICE_PER_KWH, default=price): PRICE_VALIDATOR,
                 }
             ),
         )
@@ -61,18 +67,16 @@ def _validate_ip(value: str) -> str:
         raise vol.Invalid("Not a valid IPv4 address") from exc
 
 
-# Schema validators must be built from voluptuous primitives only. Home
-# Assistant serialises ``data_schema`` for the frontend and raises
-# ``ValueError: unable to serialize schema`` on any plain Python function,
-# which surfaces as "500 Internal Server Error" when the flow is opened.
 PORT_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
+
+PRICE_VALIDATOR = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 
 
 async def _async_source_ips(hass) -> list[str]:
     """IPv4 addresses of the adapters enabled in Home Assistant's network settings."""
     try:
         adapters = await network.async_get_adapters(hass)
-    except Exception:  # fall back to the default route
+    except Exception:
         _LOGGER.debug("Could not read network adapters", exc_info=True)
         return []
     return [
@@ -103,9 +107,6 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the initial step with discovery."""
         errors: dict[str, str] = {}
 
-        # Discover only when the form is first shown. Re-running discovery on
-        # submit would delay the answer and fail with "cannot_connect" whenever
-        # the inverter misses the second broadcast.
         if user_input is None:
             try:
                 self.discovered_devices = await discover_devices(

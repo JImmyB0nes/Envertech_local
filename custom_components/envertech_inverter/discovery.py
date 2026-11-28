@@ -1,25 +1,19 @@
 """LAN discovery for Envertech inverters/gateways (stdlib only).
 
-The ``discover_devices_async`` helper of ``envertech-local`` enumerates network
-interfaces through ``netifaces``. That dependency cannot be installed on current
-Home Assistant OS releases (see :mod:`.protocol`), so discovery is implemented
-here with plain ``socket`` + ``asyncio`` instead.
-
 Discovery works by sending the protocol's UDP broadcast on the two LOCALCON
 discovery ports and collecting the replies:
 
 * ``48889`` - Ethernet/LOCALCON gateways, binary reply
 * ``48899`` - Wi-Fi modules, comma separated text reply
 
-Like the original library, one socket is bound per local IPv4 address and the
-broadcast is sent from each of them. On Linux a limited broadcast
-(255.255.255.255) leaves through the interface that owns the bound source
-address, so every network Home Assistant is attached to is searched - not only
-the one behind the default route. The caller passes the addresses (the config
-flow takes them from Home Assistant's ``network`` integration, which honours
-the user's adapter selection); without any, a single socket on the default
-route is used. Broadcasts do not cross routers, so devices on other routed
-subnets still need manual entry.
+One socket is bound per local IPv4 address and the broadcast is sent from each
+of them. On Linux a limited broadcast (255.255.255.255) leaves through the
+interface that owns the bound source address, so every network Home Assistant
+is attached to is searched - not only the one behind the default route. The
+caller passes the addresses (the config flow takes them from Home Assistant's
+``network`` integration, which honours the user's adapter selection); without
+any, a single socket on the default route is used. Broadcasts do not cross
+routers, so devices on other routed subnets still need manual entry.
 """
 
 from __future__ import annotations
@@ -41,9 +35,6 @@ DEST_PORTS = {
 RECV_BUFFER = 1024
 DEFAULT_TIMEOUT = 5.0
 
-# "<broadcast>" lets the kernel replicate the datagram to every
-# broadcast-capable interface. Overridable so the reply handling can be tested
-# against a loopback peer.
 BROADCAST_ADDRESS = "<broadcast>"
 
 
@@ -54,7 +45,7 @@ def decode_localcon_response(data: bytes) -> dict[str, object] | None:
     return {
         "ip": ".".join(str(b) for b in data[:4]),
         "serial_number": "".join(f"{b:02X}" for b in data[6:10]),
-        "mac": None,  # The LOCALCON reply carries no MAC.
+        "mac": None,
         "source": "ethernet",
     }
 
@@ -107,14 +98,14 @@ async def _discover_on_port(
                 )
             except TimeoutError:
                 break
-            except OSError as err:  # socket closed / ICMP unreachable
+            except OSError as err:
                 _LOGGER.debug("Discovery socket error on port %s: %s", dest_port, err)
                 break
 
             _LOGGER.debug("Discovery reply from %s: %r", addr, data)
             try:
                 device = decoder(data)
-            except Exception:  # noqa: BLE001 - keep other replies usable
+            except Exception:
                 _LOGGER.debug("Could not decode reply on port %s", dest_port)
                 continue
             if not device:

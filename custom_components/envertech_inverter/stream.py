@@ -1,17 +1,17 @@
 """Robust TCP stream to an Envertech inverter/gateway (Home Assistant free).
 
-The ``stream_inverter_data`` helper of ``envertech-local==0.0.2`` has several
-problems that break the integration after a Home Assistant restart:
+Three failure modes would otherwise break the integration after a Home
+Assistant restart:
 
-* when the peer closes the socket, its receiver loops on ``reader.read()``
-  returning ``b""`` without ever yielding to the event loop (busy loop),
-* a silent / half-open connection never ends; it just yields ``{}`` every
-  10 seconds, so no reconnect ever happens,
-* ``open_connection`` has no timeout.
+* when the peer closes the socket, a plain ``reader.read()`` loop spins on
+  ``b""`` forever without ever yielding to the event loop (busy loop),
+* a silent / half-open connection never ends on its own, so no reconnect
+  would ever be attempted,
+* ``asyncio.open_connection`` has no timeout and can hang forever.
 
-This module re-implements the stream using the command builders and parser from
-:mod:`.protocol` (injected as callables so it can be unit tested without Home
-Assistant) and adds a supervisor with exponential reconnect backoff.
+This module drives the command builders and parser from :mod:`.protocol`
+(injected as callables so it can be unit tested without Home Assistant) and
+adds a supervisor with exponential reconnect backoff.
 """
 
 from __future__ import annotations
@@ -156,7 +156,7 @@ async def run_with_reconnect(
                     on_data(data)
         except asyncio.CancelledError:
             raise
-        except Exception as err:  # noqa: BLE001 - keep the stream alive
+        except Exception as err:
             error = err
         failures += 1
         on_disconnect(error)
