@@ -86,6 +86,7 @@ const TEXT = {
     expand: "Expand",
     collapse: "Collapse",
     overview: "Overview",
+    names: "Input names",
   },
   de: {
     missing: "Noch kein Envertech-Wechselrichter eingerichtet.",
@@ -124,6 +125,7 @@ const TEXT = {
     expand: "Aufklappen",
     collapse: "Einklappen",
     overview: "Gesamtübersicht",
+    names: "Eingangsnamen",
   },
   pl: {
     missing: "Nie skonfigurowano jeszcze falownika Envertech.",
@@ -162,6 +164,7 @@ const TEXT = {
     expand: "Rozwiń",
     collapse: "Zwiń",
     overview: "Podsumowanie",
+    names: "Nazwy wejść",
   },
 };
 
@@ -476,19 +479,15 @@ function curve(coords) {
   if (!coords.length) {
     return "";
   }
-  let minY = coords[0][1];
-  let maxY = coords[0][1];
-  for (const coord of coords) {
-    minY = Math.min(minY, coord[1]);
-    maxY = Math.max(maxY, coord[1]);
-  }
-  const clampY = (value) => Math.min(maxY, Math.max(minY, value));
   let line = `M${coords[0][0].toFixed(1)},${coords[0][1].toFixed(1)}`;
   for (let index = 0; index < coords.length - 1; index += 1) {
     const previous = coords[index === 0 ? 0 : index - 1];
     const current = coords[index];
     const next = coords[index + 1];
     const after = coords[index + 2] || next;
+    const low = Math.min(current[1], next[1]);
+    const high = Math.max(current[1], next[1]);
+    const clampY = (value) => Math.min(high, Math.max(low, value));
     const c1x = current[0] + (next[0] - previous[0]) / 6;
     const c1y = clampY(current[1] + (next[1] - previous[1]) / 6);
     const c2x = next[0] - (after[0] - current[0]) / 6;
@@ -496,6 +495,28 @@ function curve(coords) {
     line += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${next[0].toFixed(1)},${next[1].toFixed(1)}`;
   }
   return line;
+}
+
+const PANEL_STORE = "envertech-inverter-card-panels";
+
+function readPanelStore() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PANEL_STORE) || "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    return parsed;
+  } catch (err) {
+    return {};
+  }
+}
+
+function writePanelStore(map) {
+  try {
+    localStorage.setItem(PANEL_STORE, JSON.stringify(map));
+  } catch (err) {
+    return;
+  }
 }
 
 function plot(svg, yLabels, xLabels) {
@@ -637,7 +658,7 @@ class EnvertechInverterCard extends HTMLElement {
     this._config = next;
     if (previous !== saved) {
       this._picked = "";
-      this._openPanels = null;
+      this._panelDevice = "";
       this._spark = "";
       this._sparkMeta = null;
       this._today = "";
@@ -820,11 +841,82 @@ class EnvertechInverterCard extends HTMLElement {
     });
   }
 
+  _inputName(device, index) {
+    const stored = this._config && this._config.inputs && device && this._config.inputs[device.id];
+    const custom = stored && stored[index];
+    const text = typeof custom === "string" ? custom.trim().slice(0, 40) : "";
+    return text || `${t(this._hass, "input")} ${index + 1}`;
+  }
+
+  _syncPanelDevice(deviceId) {
+    if (!deviceId || this._panelDevice === deviceId) {
+      return;
+    }
+    this._panelDevice = deviceId;
+    const saved = readPanelStore()[deviceId];
+    if (!Array.isArray(saved)) {
+      this._openPanels = null;
+      return;
+    }
+    this._openPanels = new Set(
+      saved.filter((index) => Number.isInteger(index) && index >= 0 && index < 32)
+    );
+  }
+
+  _rememberPanels() {
+    const id = this._panelDevice;
+    if (!id) {
+      return;
+    }
+    const map = readPanelStore();
+    map[id] = this._openPanels ? [...this._openPanels].sort((left, right) => left - right) : [];
+    writePanelStore(map);
+  }
+
+  _showDevice(id) {
+    if (!id || id === this._wantedId()) {
+      return;
+    }
+    this._picked = id;
+    this._panelDevice = "";
+    this._spark = "";
+    this._sparkMeta = null;
+    this._today = "";
+    this._todayMeta = null;
+    this._days = [];
+    this._legend = "";
+    this._combinedPeak = null;
+    this._signature = "";
+    this._historyKey = "";
+    const blocked = this._historyLoading;
+    this._render();
+    if (blocked) {
+      this._refreshHistory(true);
+    }
+  }
+
+  _nameSeries(view) {
+    if (!view || view.overview || !view.device || !this._sparkMeta || !this._sparkMeta.series) {
+      return;
+    }
+    this._sparkMeta.series.forEach((item, index) => {
+      if (index > 0) {
+        item.name = this._inputName(view.device, index - 1);
+      }
+    });
+    this._legend = this._sparkMeta.series
+      .map((item) => `<span><i style="background:${item.color}"></i>${esc(item.name)}</span>`)
+      .join("");
+  }
+
   _render() {
     if (!this.shadowRoot || !this._hass) {
       return;
     }
     const view = this._view();
+    if (view.device) {
+      this._syncPanelDevice(view.device.id);
+    }
     const device = view.device;
     const lang = language(this._hass);
     const signature = view.overview
@@ -851,7 +943,8 @@ class EnvertechInverterCard extends HTMLElement {
         const color = PANEL_COLORS[index % PANEL_COLORS.length];
         const entity = overview ? source.map.total_power || "" : source.power || "";
         const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
-        return `<button type="button" class="src" data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
+        const jump = overview ? ` data-device="${esc(source.id)}"` : "";
+        return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
       })
       .join("");
     const detailHtml = panels
@@ -1043,6 +1136,11 @@ class EnvertechInverterCard extends HTMLElement {
         this._setAllPanels(!allOpen);
         return;
       }
+      const source = event.target.closest(".src");
+      if (source && source.dataset.device) {
+        this._showDevice(source.dataset.device);
+        return;
+      }
       const node = event.target.closest("[data-entity]");
       if (!node || !node.dataset.entity || event.target.closest("select")) {
         return;
@@ -1064,22 +1162,7 @@ class EnvertechInverterCard extends HTMLElement {
     const picker = root.querySelector("[data-slot='device']");
     if (picker) {
       picker.addEventListener("change", () => {
-        this._picked = picker.value;
-        this._openPanels = null;
-        this._spark = "";
-        this._sparkMeta = null;
-        this._today = "";
-        this._todayMeta = null;
-        this._days = [];
-        this._legend = "";
-        this._combinedPeak = null;
-        this._signature = "";
-        this._historyKey = "";
-        const blocked = this._historyLoading;
-        this._render();
-        if (blocked) {
-          this._refreshHistory(true);
-        }
+        this._showDevice(picker.value);
       });
     }
   }
@@ -1233,7 +1316,7 @@ class EnvertechInverterCard extends HTMLElement {
       const maxPanel = Math.max(1, ...device.panels.map((panel) => num(hass.states[panel.power]) || 0));
       device.panels.forEach((panel, index) => {
         const state = hass.states[panel.power];
-        const label = `${t(hass, "input")} ${index + 1}`;
+        const label = this._inputName(device, index);
         this._setText(`plabel-${index}`, label);
         this._setText(`dlabel-${index}`, label);
         this._setText(`power-${index}`, pretty(hass, panel.power));
@@ -1257,6 +1340,7 @@ class EnvertechInverterCard extends HTMLElement {
     }
     const spark = this.shadowRoot.querySelector("[data-slot='spark']");
     this._setHtml(spark, this._spark || `<p class="muted">${esc(t(hass, "noHistory"))}</p>`);
+    this._nameSeries(view);
     const legend = this.shadowRoot.querySelector("[data-slot='legend']");
     this._setHtml(legend, this._legend || "");
     const todayChart = this.shadowRoot.querySelector("[data-slot='todaychart']");
@@ -1344,6 +1428,7 @@ class EnvertechInverterCard extends HTMLElement {
     }
     this._applyPanel(article, open);
     this._syncFoldLabel();
+    this._rememberPanels();
   }
 
   _setAllPanels(open) {
@@ -1357,6 +1442,7 @@ class EnvertechInverterCard extends HTMLElement {
       this._applyPanel(article, open);
     });
     this._syncFoldLabel();
+    this._rememberPanels();
   }
 
   _syncFoldLabel() {
@@ -1547,7 +1633,7 @@ class EnvertechInverterCard extends HTMLElement {
               series = powerIds.map((_, index) => ({
                 color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
                 wide: index === 0,
-                name: index === 0 ? t(hass, "total") : `${t(hass, "input")} ${index}`,
+                name: index === 0 ? t(hass, "total") : this._inputName(view.device, index - 1),
                 points: thin(full[index], 160),
               }));
             }
@@ -1698,24 +1784,73 @@ class EnvertechInverterCardEditor extends HTMLElement {
         .callWS({ type: "config/device_registry/list" })
         .then(async (devices) => {
           const entities = await hass.callWS({ type: "config/entity_registry/list" });
-          const ids = new Set(
-            entities
-              .filter((entity) => entity.platform === "envertech_inverter" && entity.device_id)
-              .map((entity) => entity.device_id)
-          );
+          const ids = new Set();
+          this._counts = {};
+          for (const entity of entities) {
+            if (entity.platform !== "envertech_inverter" || !entity.device_id) {
+              continue;
+            }
+            ids.add(entity.device_id);
+            const panel = panelKey(entity.unique_id || "");
+            if (!panel) {
+              continue;
+            }
+            this._counts[entity.device_id] = Math.max(this._counts[entity.device_id] || 0, panel.index + 1);
+          }
           this._devices = devices
             .filter((device) => ids.has(device.id))
             .map((device) => ({
               id: device.id,
               name: device.name_by_user || device.name || device.id,
             }));
+          this._signature = "";
           this._paint();
         })
         .catch(() => {
           this._devices = [];
+          this._counts = {};
           this._paint();
         });
     }
+  }
+
+  _emit(config) {
+    this._config = config;
+    this.dispatchEvent(
+      new CustomEvent("config-changed", {
+        detail: { config },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  _rename() {
+    const inputs = {};
+    this.querySelectorAll("input[data-device]").forEach((field) => {
+      const id = field.dataset.device;
+      const index = Number(field.dataset.index);
+      if (!inputs[id]) {
+        inputs[id] = [];
+      }
+      inputs[id][index] = field.value.trim().slice(0, 40);
+    });
+    for (const id of Object.keys(inputs)) {
+      const list = inputs[id];
+      while (list.length && !list[list.length - 1]) {
+        list.pop();
+      }
+      if (!list.some((item) => item)) {
+        delete inputs[id];
+      }
+    }
+    const config = { ...(this._config || {}) };
+    if (Object.keys(inputs).length) {
+      config.inputs = inputs;
+    } else {
+      delete config.inputs;
+    }
+    this._emit(config);
   }
 
   _paint() {
@@ -1723,15 +1858,17 @@ class EnvertechInverterCardEditor extends HTMLElement {
       return;
     }
     const devices = this._devices || [];
+    const counts = this._counts || {};
     const multiple = devices.length > 1;
     const configured = (this._config && this._config.device) || "";
     const known = devices.some((device) => device.id === configured);
     const selected = known ? configured : multiple ? "all" : (devices[0] && devices[0].id) || "";
-    const signature = `${devices.map((device) => device.id).join(",")}|${selected}`;
+    const signature = `${devices.map((device) => `${device.id}:${counts[device.id] || 0}`).join(",")}|${selected}`;
     if (signature === this._signature && this.querySelector("select, p")) {
       return;
     }
     this._signature = signature;
+    const saved = (this._config && this._config.inputs) || {};
     const options = [
       multiple
         ? `<option value="all"${selected === "all" ? " selected" : ""}>${esc(t(this._hass, "overview"))}</option>`
@@ -1741,9 +1878,30 @@ class EnvertechInverterCardEditor extends HTMLElement {
           `<option value="${esc(device.id)}"${device.id === selected ? " selected" : ""}>${esc(device.name)}</option>`
       ),
     ].join("");
-    this.innerHTML = `<div style="padding:16px;display:flex;flex-direction:column;gap:8px"><label>${esc(
+    const blocks = devices
+      .map((device) => {
+        const count = counts[device.id] || 0;
+        if (!count) {
+          return "";
+        }
+        const fields = [];
+        for (let index = 0; index < count; index += 1) {
+          const fallback = `${t(this._hass, "input")} ${index + 1}`;
+          const value = (saved[device.id] && saved[device.id][index]) || "";
+          fields.push(
+            `<label>${esc(fallback)}<input data-device="${esc(device.id)}" data-index="${index}" value="${esc(value)}" maxlength="40" placeholder="${esc(fallback)}"></label>`
+          );
+        }
+        const title = devices.length > 1 ? `<strong>${esc(device.name)}</strong>` : "";
+        return `${title}${fields.join("")}`;
+      })
+      .join("");
+    const names = blocks
+      ? `<div class="names"><strong>${esc(t(this._hass, "names"))}</strong>${blocks}</div>`
+      : "";
+    this.innerHTML = `<style>.names{display:flex;flex-direction:column;gap:8px}.names label{display:flex;flex-direction:column;gap:4px}.names input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:12px;border:1px solid color-mix(in srgb, var(--primary-text-color) 14%, transparent);background:var(--card-background-color);color:var(--primary-text-color);font:inherit}</style><div style="padding:16px;display:flex;flex-direction:column;gap:8px"><label>${esc(
       t(this._hass, "pick")
-    )}</label><select>${options}</select><p style="color:var(--secondary-text-color);margin:0">${esc(
+    )}</label><select>${options}</select>${names}<p style="color:var(--secondary-text-color);margin:0">${esc(
       t(this._hass, "missing")
     )}</p></div>`;
     const note = this.querySelector("p");
@@ -1751,18 +1909,14 @@ class EnvertechInverterCardEditor extends HTMLElement {
       note.hidden = devices.length > 0;
     }
     const select = this.querySelector("select");
-    if (!select) {
-      return;
+    if (select) {
+      select.hidden = devices.length === 0;
+      select.addEventListener("change", () => {
+        this._emit({ ...(this._config || {}), device: select.value });
+      });
     }
-    select.hidden = devices.length === 0;
-    select.addEventListener("change", () => {
-      this.dispatchEvent(
-        new CustomEvent("config-changed", {
-          detail: { config: { ...(this._config || {}), device: select.value } },
-          bubbles: true,
-          composed: true,
-        })
-      );
+    this.querySelectorAll("input[data-device]").forEach((field) => {
+      field.addEventListener("input", () => this._rename());
     });
   }
 }
