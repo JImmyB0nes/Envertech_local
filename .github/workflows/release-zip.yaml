@@ -1,0 +1,22 @@
+name: Attach integration zip
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pack the integration
+        run: zip -r envertech_inverter.zip custom_components/envertech_inverter -x '*__pycache__*' '*.pyc' '*.pyo'
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" envertech_inverter.zip --clobber
