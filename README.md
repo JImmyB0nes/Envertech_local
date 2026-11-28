@@ -5,7 +5,7 @@
 <h1 align="center">Envertech Local for Home Assistant</h1>
 
 <p align="center">
-  <strong>Local, cloud-free monitoring of Envertech micro-inverters via their TCP interface.</strong>
+  <strong>Live power, yield and earnings from your Envertech micro-inverters. Local TCP only. Nothing leaves your LAN.</strong>
 </p>
 
 <p align="center">
@@ -20,12 +20,26 @@
   <a href="#-features">Features</a> ·
   <a href="#-installation">Installation</a> ·
   <a href="#%EF%B8%8F-configuration">Configuration</a> ·
+  <a href="#dashboard-card">Dashboard card</a> ·
   <a href="#-sensors">Sensors</a> ·
   <a href="#-energy-dashboard">Energy Dashboard</a> ·
   <a href="#%EF%B8%8F-troubleshooting">Troubleshooting</a>
 </p>
 
-> **Envertech Local** (integration domain `envertech_inverter`) reads live data straight from your Envertech inverter/gateway on your local network. You don't need a cloud account, and nothing leaves your LAN.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/overview-light.png">
+    <img src="docs/images/overview-light.png" alt="Envertech Inverter card, combined overview of two inverters. Example data." width="880">
+  </picture>
+</p>
+
+<p align="center">
+  <em>Combined overview when more than one inverter is set up. The pictures follow light and dark mode. They use the German interface and example data. In Home Assistant the card uses your own language.</em>
+</p>
+
+Integration domain: `envertech_inverter`. Home Assistant reads the inverter over TCP on your local network. No cloud account is required.
+
 ---
 
 ## ✨ Features
@@ -40,7 +54,7 @@
 - 🎚️ **Power limit**: read and set the output cap (600–2000 W, fixed steps)
 - 💶 **Earnings** from produced energy and a price you set (currency from Home Assistant)
 - 🟢 **Online** status for automations
-- 🗂️ **Dashboard card** installed with the integration (no extra HACS cards)
+- 🗂️ **Dashboard card** installed with the integration (no extra HACS cards). Several inverters open on a combined overview
 - 🌍 Translations: **English, German and Polish**
 - 🧩 Installable via **HACS**, with no YAML to write
 
@@ -103,13 +117,27 @@ A longer interval reduces traffic on the local network, which can be useful when
 
 The unit is the currency configured in Home Assistant.
 
+<a id="dashboard-card"></a>
+
 ## 🗂️ Dashboard card
 
-The integration ships its own Lovelace card. After you update and restart Home Assistant, open a dashboard, choose **Add card** and pick **Envertech Inverter**.
+The integration ships its own Lovelace card. No extra cards from HACS. After you update and restart Home Assistant, open a dashboard, choose **Add card** and pick **Envertech Inverter**.
 
-With one inverter the card fills itself in. With more than one, choose the device in the card editor. The card reads the entities of that device, so nothing has to be renamed.
+With one inverter the card fills itself in. With more than one, it opens on a **combined overview**: live power, yield, earnings and the charts are summed, and each inverter is its own row. Pick an inverter in the dropdown to see its inputs, panel details and power limit. The card editor can pin a device. A card that already has a saved device keeps showing that inverter.
 
-It shows whether the inverter is online, the live power against the active limit, each panel, today's energy, earnings and peak, a 24-hour power graph, energy for the last seven days, per-panel details and the power-limit dropdown.
+The card follows the language of Home Assistant (English, German or Polish).
+
+<p align="center">
+  <img src="docs/images/overview-hover.png" alt="Tooltip on the combined 24-hour power chart. Example data." width="880">
+</p>
+
+<p align="center"><em>Move across a chart to read the total and each series at that moment. Example data.</em></p>
+
+<p align="center">
+  <img src="docs/images/single-dark.png" alt="One inverter, with inputs, panel details and the power limit. Example data." width="880">
+</p>
+
+<p align="center"><em>One inverter shows its inputs, panel details and the power limit. Those sections stay hidden on the combined overview. Example data.</em></p>
 
 ```yaml
 type: custom:envertech-inverter-card
