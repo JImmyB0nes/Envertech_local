@@ -17,6 +17,13 @@
           "unique_id": "Serial number",
           "port": "TCP port"
         }
+      },
+      "init": {
+        "title": "Envertech Local options",
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "price_per_kwh": "Electricity price (per kWh)"
+        }
       }
     },
     "error": {
@@ -42,7 +49,20 @@
       "total_power": { "name": "Total power" },
       "energy_daily": { "name": "Daily energy" },
       "energy_monthly": { "name": "Monthly energy" },
-      "energy_yearly": { "name": "Yearly energy" }
+      "energy_yearly": { "name": "Yearly energy" },
+      "peak_power_daily": { "name": "Peak power today" },
+      "max_power": { "name": "Maximum power" },
+      "power_percentage": { "name": "Power utilisation" },
+      "earnings_total": { "name": "Total earnings" },
+      "earnings_today": { "name": "Earnings today" },
+      "emeter_type": { "name": "Energy meter type" },
+      "mi_phase": { "name": "Measured phase" }
+    },
+    "select": {
+      "power_limit": { "name": "Power limit" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
     }
   }
 }

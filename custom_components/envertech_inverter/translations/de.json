@@ -17,6 +17,13 @@
           "unique_id": "Seriennummer",
           "port": "TCP-Port"
         }
+      },
+      "init": {
+        "title": "Envertech Local Optionen",
+        "data": {
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "price_per_kwh": "Strompreis (pro kWh)"
+        }
       }
     },
     "error": {
@@ -42,7 +49,20 @@
       "total_power": { "name": "Gesamtleistung" },
       "energy_daily": { "name": "Tagesproduktion" },
       "energy_monthly": { "name": "Monatsproduktion" },
-      "energy_yearly": { "name": "Jahresproduktion" }
+      "energy_yearly": { "name": "Jahresproduktion" },
+      "peak_power_daily": { "name": "Tagesmaximum" },
+      "max_power": { "name": "Maximale Leistung" },
+      "power_percentage": { "name": "Leistungsauslastung" },
+      "earnings_total": { "name": "Einnahmen gesamt" },
+      "earnings_today": { "name": "Einnahmen heute" },
+      "emeter_type": { "name": "Energiezähler-Typ" },
+      "mi_phase": { "name": "Gemessene Phase" }
+    },
+    "select": {
+      "power_limit": { "name": "Leistungsbegrenzung" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
     }
   }
 }

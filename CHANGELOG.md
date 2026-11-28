@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-11-28
+
+### Added
+
+- **Power limit.** A select entity reads and sets the inverter output cap.
+  Choices are 600, 800, 1200, 1400, 1440, 1600, 1640, 1800 and 2000 W.
+  The write uses its own short connection, so the live stream keeps running.
+  The new value is reported only after the inverter confirms it.
+- **Online** binary sensor (`connectivity`) for automations.
+- **Peak power today** for the whole inverter and for each panel. The peak
+  resets at local midnight and is restored after a restart.
+- **Total earnings** and **Earnings today**, from lifetime and daily energy
+  multiplied by an electricity price. Set the price under
+  **Configure** (`price_per_kwh`, default 0.30). The unit follows the Home
+  Assistant currency.
+- **Maximum power** and **Power utilisation** (current power as a percentage
+  of the active limit).
+- Diagnostic sensors, disabled by default: energy meter type and measured phase.
+- `strings.json` for the entity and config-flow strings.
+
 ## [1.4.0] - 2026-11-24
 
 ### Changed

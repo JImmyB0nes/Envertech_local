@@ -19,6 +19,7 @@ from homeassistant.const import (
     UnitOfFrequency,
     UnitOfPower,
     UnitOfTemperature,
+    PERCENTAGE,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
@@ -29,9 +30,18 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DEVICE_NAME, DOMAIN, MANUFACTURER
+from .const import (
+    DEVICE_NAME,
+    DOMAIN,
+    EMETER_TYPE_LABELS,
+    MANUFACTURER,
+    MI_PHASE_LABELS,
+)
 from .coordinator import InverterSocketCoordinator
+from .daily_peak import next_peak
+from .earnings import CURRENCY_EUR, earnings_from_energy, price_per_kwh
 from .panels import (
+    panel_indices,
     panel_sensor_keys,
     panel_sensor_keys_from_unique_ids,
     panel_value,
@@ -144,7 +154,86 @@ SENSOR_TYPES_SINGLE: tuple[SensorEntityDescription, ...] = (
     ),
 )
 
+DIAGNOSTIC_TYPES: tuple[SensorEntityDescription, ...] = (
+    SensorEntityDescription(
+        key="emeter_type",
+        translation_key="emeter_type",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    SensorEntityDescription(
+        key="mi_phase",
+        translation_key="mi_phase",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+)
+
+LIMIT_TYPES: tuple[SensorEntityDescription, ...] = (
+    SensorEntityDescription(
+        key="max_power",
+        translation_key="max_power",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.POWER,
+    ),
+    SensorEntityDescription(
+        key="power_percentage",
+        translation_key="power_percentage",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.POWER_FACTOR,
+        suggested_display_precision=1,
+    ),
+)
+
+EARNINGS_TYPES: tuple[SensorEntityDescription, ...] = (
+    SensorEntityDescription(
+        key="earnings_total",
+        translation_key="earnings_total",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        device_class=SensorDeviceClass.MONETARY,
+        suggested_display_precision=2,
+    ),
+    SensorEntityDescription(
+        key="earnings_today",
+        translation_key="earnings_today",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        device_class=SensorDeviceClass.MONETARY,
+        suggested_display_precision=2,
+    ),
+)
+
+PEAK_TYPES: tuple[SensorEntityDescription, ...] = (
+    SensorEntityDescription(
+        key="peak_power_daily",
+        translation_key="peak_power_daily",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        device_class=SensorDeviceClass.POWER,
+        suggested_display_precision=1,
+    ),
+)
+
+PEAK_DESCRIPTION = PEAK_TYPES[0]
+
 PERIOD_KEYS = {"energy_daily", "energy_monthly", "energy_yearly"}
+
+PANEL_KEYS = tuple(description.key for description in SENSOR_TYPES)
+PANEL_DESCRIPTIONS = {description.key: description for description in SENSOR_TYPES}
+
+_PEAK_PANEL_LABEL = "Peak Power"
+
+
+def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
+    """Device descriptor shared by every entity of one inverter."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{DEVICE_NAME}_{coordinator.sn}")},
+        name=f"{DEVICE_NAME} {coordinator.sn}",
+        manufacturer=MANUFACTURER,
+        model="Microinverter",
+        sw_version=coordinator.data.get("firmware_version"),
+    )
 
 
 class InverterSensor(CoordinatorEntity[InverterSocketCoordinator], SensorEntity):
@@ -195,13 +284,7 @@ class InverterSensor(CoordinatorEntity[InverterSocketCoordinator], SensorEntity)
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{DEVICE_NAME}_{self.coordinator.sn}")},
-            name=f"{DEVICE_NAME} {self.coordinator.sn}",
-            manufacturer=MANUFACTURER,
-            model="Microinverter",
-            sw_version=self.coordinator.data.get("firmware_version"),
-        )
+        return _device_info(self.coordinator)
 
     @property
     def available(self) -> bool:
@@ -263,10 +346,6 @@ class InverterPeriodEnergySensor(
 
     @property
     def extra_state_attributes(self) -> dict:
-        # ``last_reset`` is a plain attribute (not the native property) because
-        # these sensors use state_class=TOTAL_INCREASING; the native
-        # last_reset property is only valid for state_class=TOTAL and would
-        # raise a ValueError on every state write.
         attrs = {
             "offset": self._offset,
             "period_marker": self._period_marker,
@@ -277,21 +356,250 @@ class InverterPeriodEnergySensor(
 
     @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{DEVICE_NAME}_{self.coordinator.sn}")},
-            name=f"{DEVICE_NAME} {self.coordinator.sn}",
-            manufacturer=MANUFACTURER,
-            model="Microinverter",
-            sw_version=self.coordinator.data.get("firmware_version"),
-        )
+        return _device_info(self.coordinator)
 
     @property
     def available(self) -> bool:
         return self.coordinator.connected and self.coordinator.last_update_success
 
 
-PANEL_KEYS = tuple(description.key for description in SENSOR_TYPES)
-PANEL_DESCRIPTIONS = {description.key: description for description in SENSOR_TYPES}
+class InverterPeakPowerSensor(
+    CoordinatorEntity[InverterSocketCoordinator], SensorEntity, RestoreEntity
+):
+    """Highest power seen today, reset at local midnight.
+
+    The inverter has no maximum register, so the running maximum is tracked
+    here and restored after a Home Assistant restart. The reset is date-based
+    rather than tied to a wall-clock poll, so neither a restart at 00:00 nor a
+    reconnect gap can leave yesterday's peak standing.
+    """
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: InverterSocketCoordinator,
+        module_index: int | None = None,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = PEAK_DESCRIPTION
+        self._module_index = module_index
+        self._attr_translation_key = PEAK_DESCRIPTION.translation_key
+        if module_index is None:
+            self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_peak_power_daily"
+        else:
+            self._attr_unique_id = (
+                f"{DEVICE_NAME}_{coordinator.sn}_P{module_index}_peak_power_daily"
+            )
+            self._attr_name = f"P{module_index + 1} {_PEAK_PANEL_LABEL}"
+            self._attr_has_entity_name = False
+        self._peak: float | None = None
+        self._peak_date: str | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the peak so a restart does not silently zero it."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if not last_state:
+            return
+        try:
+            self._peak = float(last_state.state)
+        except (TypeError, ValueError):
+            self._peak = None
+        self._peak_date = last_state.attributes.get("peak_date")
+
+    def _current_power(self) -> float | None:
+        if self._module_index is None:
+            return self.coordinator.data.get("total_power")
+        return panel_value(self.coordinator.data, self._module_index, "power")
+
+    @property
+    def native_value(self) -> float | None:
+        self._peak, self._peak_date = next_peak(
+            current_power=self._current_power(),
+            peak=self._peak,
+            peak_date=self._peak_date,
+            now=dt_util.now(),
+        )
+        return self._peak
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"peak_date": self._peak_date}
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return _device_info(self.coordinator)
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.connected and self.coordinator.last_update_success
+
+
+class InverterEarningsSensor(
+    CoordinatorEntity[InverterSocketCoordinator], SensorEntity, RestoreEntity
+):
+    """Money produced, using the electricity price set in the options.
+
+    ``earnings_total`` multiplies the lifetime energy counter, ``earnings_today``
+    the derived daily figure (which resets at local midnight, so this value is
+    re-derived from the same offset logic and its own reset follows along).
+    """
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: InverterSocketCoordinator,
+        description: SensorEntityDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_{description.key}"
+        self._attr_translation_key = description.translation_key
+        self._offset: float | None = None
+        self._period_marker: str | None = None
+        self._last_reset: datetime | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Keep the daily earnings offset across restarts."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if not last_state:
+            return
+        try:
+            self._offset = float(last_state.attributes.get("offset", 0))
+            self._period_marker = last_state.attributes.get("period_marker")
+            reset_str = last_state.attributes.get("last_reset")
+            if reset_str:
+                parsed = dt_util.parse_datetime(reset_str)
+                if parsed:
+                    self._last_reset = parsed
+        except (TypeError, ValueError) as exc:
+            _LOGGER.warning("Failed to restore %s: %s", self.entity_id, exc)
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        """Use Home Assistant's configured currency, not a hard-coded one.
+
+        The earnings depend on the electricity price the user enters, so the
+        number is only meaningful in the currency of the price; falling back to
+        EUR is safe when the entity is queried before Home Assistant is ready.
+        """
+        if self.hass is not None and self.hass.config.currency:
+            return self.hass.config.currency
+        return CURRENCY_EUR
+
+    @property
+    def native_value(self) -> float | None:
+        price = price_per_kwh(self.coordinator.price)
+        if self.entity_description.key == "earnings_total":
+            return earnings_from_energy(
+                self.coordinator.data.get("total_energy"), price
+            )
+
+        current_total = self.coordinator.data.get("total_energy")
+        if current_total is None:
+            return None
+        energy, self._offset, self._period_marker, reset = compute_period_energy(
+            key="energy_daily",
+            current_total=float(current_total),
+            offset=self._offset,
+            marker=self._period_marker,
+            now=dt_util.now(),
+        )
+        if reset is not None:
+            self._last_reset = reset
+        return earnings_from_energy(energy, price)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        attrs: dict = {"price_per_kwh": self.coordinator.price}
+        if self.entity_description.key != "earnings_total":
+            attrs["offset"] = self._offset
+            attrs["period_marker"] = self._period_marker
+        if self._last_reset is not None:
+            attrs["last_reset"] = dt_util.as_local(self._last_reset).isoformat()
+        return attrs
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return _device_info(self.coordinator)
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.connected and self.coordinator.last_update_success
+
+
+class InverterLimitSensor(InverterSensor):
+    """Output cap and utilisation, read from the device rather than configured.
+
+    The limit is a property of the inverter itself (status frame ``0x1006``),
+    so it is exposed read-only here and changed through the select entity. The
+    percentage says how close the current power is to that cap.
+    """
+
+    @property
+    def native_value(self) -> float | None:
+        limit = self.coordinator.power_limit
+        if limit is None:
+            return None
+        if self.entity_description.key == "max_power":
+            return float(limit)
+        power = self.coordinator.data.get("total_power")
+        if power is None:
+            return None
+        return round(float(power) / limit * 100, 1)
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.power_limit is not None
+
+
+class InverterDiagnosticSensor(InverterSensor):
+    """Config flags from the live-data header, shown as readable labels.
+
+    These are the inverter's own settings (connected energy meter type, the
+    phase it is measuring on, feed-in limitation on/off), which are otherwise
+    only visible in the raw frame bytes.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> str | None:
+        value = self.coordinator.data.get(self.entity_description.key)
+        if value is None:
+            return None
+        labels = (
+            EMETER_TYPE_LABELS
+            if self.entity_description.key == "emeter_type"
+            else MI_PHASE_LABELS
+        )
+        return labels.get(int(value))
+
+
+def _limit_entities(coordinator: InverterSocketCoordinator) -> list[SensorEntity]:
+    """Build the limit/utilisation sensors; they exist before any data."""
+    return [
+        InverterLimitSensor(coordinator, description)
+        for description in LIMIT_TYPES
+    ]
+
+
+def _diagnostic_entities(coordinator: InverterSocketCoordinator) -> list[SensorEntity]:
+    """Build the header-flag sensors, which are disabled by default."""
+    return [
+        InverterDiagnosticSensor(coordinator, description)
+        for description in DIAGNOSTIC_TYPES
+    ]
+
+
+def _earnings_entities(coordinator: InverterSocketCoordinator) -> list[SensorEntity]:
+    """Build the money sensors; they exist before any data."""
+    return [
+        InverterEarningsSensor(coordinator, description) for description in EARNINGS_TYPES
+    ]
 
 
 def _global_entities(coordinator: InverterSocketCoordinator) -> list[SensorEntity]:
@@ -302,6 +610,10 @@ def _global_entities(coordinator: InverterSocketCoordinator) -> list[SensorEntit
             entities.append(InverterPeriodEnergySensor(coordinator, description))
         else:
             entities.append(InverterSensor(coordinator, description))
+    entities.append(InverterPeakPowerSensor(coordinator))
+    entities.extend(_limit_entities(coordinator))
+    entities.extend(_earnings_entities(coordinator))
+    entities.extend(_diagnostic_entities(coordinator))
     return entities
 
 
@@ -331,6 +643,7 @@ async def async_setup_entry(
         PANEL_KEYS,
     )
     added: set[tuple[int, str]] = set()
+    added_peaks: set[int] = set()
     firmware: dict[str, str | None] = {"value": None}
 
     def _panel_entities(keys: set[tuple[int, str]]) -> list[SensorEntity]:
@@ -341,14 +654,24 @@ async def async_setup_entry(
             for index, key in new
         ]
 
+    def _peak_panel_entities(indices: set[int]) -> list[SensorEntity]:
+        new = sorted(indices - added_peaks)
+        added_peaks.update(new)
+        return [
+            InverterPeakPowerSensor(coordinator, module_index=index) for index in new
+        ]
+
+    indices = panel_indices(coordinator.data) | {index for index, _ in known}
     async_add_entities(
         _global_entities(coordinator)
         + _panel_entities(known | panel_sensor_keys(coordinator.data, PANEL_KEYS))
+        + _peak_panel_entities(indices)
     )
 
     @callback
     def _async_on_coordinator_update() -> None:
         new_entities = _panel_entities(panel_sensor_keys(coordinator.data, PANEL_KEYS))
+        new_entities += _peak_panel_entities(panel_indices(coordinator.data))
         if new_entities:
             _LOGGER.debug(
                 "Adding %s new panel sensor(s) for %s",
@@ -362,9 +685,6 @@ async def async_setup_entry(
             firmware["value"] = version
             dev_reg = dr.async_get(hass)
             identifier = (DOMAIN, f"{DEVICE_NAME}_{coordinator.sn}")
-            # HA 2026.8+ deprecates async_get_device() (removal in 2027.8) in
-            # favour of async_get_device_by_identifier(). Older releases only
-            # have async_get_device(), so pick whichever this HA provides.
             get_by_identifier = getattr(
                 dev_reg, "async_get_device_by_identifier", None
             )

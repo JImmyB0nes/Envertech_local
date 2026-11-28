@@ -88,8 +88,6 @@ def test_compute_resets_on_new_day() -> None:
 
 
 def test_compute_rolls_back_and_rebases() -> None:
-    # total_energy is the sum of module lifetime energies; it drops when a
-    # module is unplugged. The period value must re-base, not stay at 0.
     now = datetime(2026, 9, 11, 12, 0, tzinfo=TZ)
     value, offset, marker, last_reset = compute_period_energy(
         key="energy_monthly",
@@ -105,7 +103,6 @@ def test_compute_rolls_back_and_rebases() -> None:
 
 
 def test_compute_no_rebase_for_small_variation() -> None:
-    # Floating point / rounding noise below the tolerance must not re-base.
     now = datetime(2026, 9, 11, 12, 0, tzinfo=TZ)
     value, offset, marker, last_reset = compute_period_energy(
         key="energy_monthly",

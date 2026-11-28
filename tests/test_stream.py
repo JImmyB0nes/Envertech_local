@@ -54,8 +54,6 @@ async def _server(handler):
             if asyncio.iscoroutine(result):
                 await result
         finally:
-            # Python 3.12's Server.wait_closed() waits for server-side
-            # connections, so always close them when the handler returns.
             writer.close()
 
     server = await asyncio.start_server(wrapped, "127.0.0.1", 0)
@@ -77,7 +75,7 @@ def test_yields_only_real_data_and_polls() -> None:
             requests.append(await reader.readexactly(len(REQUEST)))
             writer.write(payload)
             await writer.drain()
-        while await reader.read(100):  # until the client disconnects
+        while await reader.read(100):
             pass
 
     async def main():
@@ -124,7 +122,7 @@ def test_peer_close_raises_instead_of_freezing_event_loop() -> None:
 
 def test_silent_peer_raises_idle_timeout() -> None:
     async def handler(reader, writer):
-        while await reader.read(100):  # read requests, never answer
+        while await reader.read(100):
             pass
 
     async def main():
@@ -197,7 +195,7 @@ def test_supervisor_reconnects_with_backoff_until_data_arrives() -> None:
     async def open_stream():
         nonlocal attempts
         attempts += 1
-        if attempts <= 3 or attempts == 5:  # inverter not reachable
+        if attempts <= 3 or attempts == 5:
             raise OSError("Host unreachable")
         yield {"0_power": 1.0}
         yield {"0_power": 2.0}
@@ -220,8 +218,6 @@ def test_supervisor_reconnects_with_backoff_until_data_arrives() -> None:
             )
 
     asyncio.run(main())
-    # 3 failed connects with growing backoff, then data resets the backoff,
-    # a further failed connect doubles it again.
     assert sleeps == [5, 10, 20, 5, 10]
     assert events[:6] == [
         "OSError",

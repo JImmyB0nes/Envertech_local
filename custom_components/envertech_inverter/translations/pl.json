@@ -17,6 +17,13 @@
           "unique_id": "Numer seryjny",
           "port": "Port TCP"
         }
+      },
+      "init": {
+        "title": "Opcje Envertech Local",
+        "data": {
+          "poll_interval": "Interwał odpytywania (sekundy)",
+          "price_per_kwh": "Cena energii (za kWh)"
+        }
       }
     },
     "error": {
@@ -42,7 +49,20 @@
       "total_power": { "name": "Całkowita moc" },
       "energy_daily": { "name": "Energia dzienna" },
       "energy_monthly": { "name": "Energia miesięczna" },
-      "energy_yearly": { "name": "Energia roczna" }
+      "energy_yearly": { "name": "Energia roczna" },
+      "peak_power_daily": { "name": "Maksymalna moc dnia" },
+      "max_power": { "name": "Maksymalna moc" },
+      "power_percentage": { "name": "Wykorzystanie mocy" },
+      "earnings_total": { "name": "Przychód całkowity" },
+      "earnings_today": { "name": "Przychód dzisiaj" },
+      "emeter_type": { "name": "Typ licznika energii" },
+      "mi_phase": { "name": "Zmierzona faza" }
+    },
+    "select": {
+      "power_limit": { "name": "Limit mocy" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
     }
   }
 }

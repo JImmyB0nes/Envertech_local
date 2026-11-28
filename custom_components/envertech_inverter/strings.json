@@ -1,0 +1,68 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Envertech Local setup",
+        "description": "Select a discovered inverter or choose manual entry. Discovered: {discovered_devices}",
+        "data": {
+          "ip_address": "Inverter",
+          "port": "TCP port"
+        }
+      },
+      "manual": {
+        "title": "Manual setup",
+        "description": "Enter IP address, serial number, and TCP port of your Envertech inverter.",
+        "data": {
+          "ip_address": "IP address",
+          "unique_id": "Serial number",
+          "port": "TCP port"
+        }
+      },
+      "init": {
+        "title": "Envertech Local options",
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "price_per_kwh": "Electricity price (per kWh)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the selected inverter",
+      "invalid_ip": "Not a valid IPv4 address",
+      "invalid_serial": "Serial number must not be empty"
+    },
+    "abort": {
+      "already_configured": "This inverter is already configured"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "input_voltage": { "name": "Input voltage" },
+      "power": { "name": "Power" },
+      "energy": { "name": "Energy" },
+      "temperature": { "name": "Temperature" },
+      "grid_voltage": { "name": "Grid voltage" },
+      "frequency": { "name": "Frequency" },
+      "module_serial": { "name": "Module serial number" },
+      "firmware_version": { "name": "Firmware version" },
+      "total_energy": { "name": "Total energy" },
+      "total_power": { "name": "Total power" },
+      "energy_daily": { "name": "Daily energy" },
+      "energy_monthly": { "name": "Monthly energy" },
+      "energy_yearly": { "name": "Yearly energy" },
+      "peak_power_daily": { "name": "Peak power today" },
+      "max_power": { "name": "Maximum power" },
+      "power_percentage": { "name": "Power utilisation" },
+      "earnings_total": { "name": "Total earnings" },
+      "earnings_today": { "name": "Earnings today" },
+      "emeter_type": { "name": "Energy meter type" },
+      "mi_phase": { "name": "Measured phase" }
+    },
+    "select": {
+      "power_limit": { "name": "Power limit" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
+    }
+  }
+}

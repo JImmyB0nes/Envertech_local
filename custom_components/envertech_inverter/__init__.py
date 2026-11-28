@@ -9,12 +9,18 @@ from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, CONF_UNIQUE_ID, Plat
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL, DOMAIN
+from .const import (
+    CONF_POLL_INTERVAL,
+    CONF_PRICE_PER_KWH,
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_PRICE_PER_KWH,
+    DOMAIN,
+)
 from .coordinator import InverterSocketCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SELECT]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -36,25 +42,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # Start streaming only after the platform registered its listener. The
-    # stream reconnects on its own (with backoff) if the inverter is not
-    # reachable yet, e.g. right after a Home Assistant restart.
     coordinator.async_start(entry)
-    # Unregister on unload, otherwise every reload stacks another listener and
-    # the stale one hits hass.data after the entry was removed.
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply options changes (poll interval) without a full re-setup.
+    """Apply options changes (poll interval, price) without a full re-setup.
 
     The options flow triggers this listener when the entry's options change.
-    Restart the stream with the new poll interval so it takes effect live.
+    Restart the stream with the new poll interval and hand the new electricity
+    price to the coordinator, so both take effect live and only the affected
+    entities refresh.
     """
     coordinator: InverterSocketCoordinator = hass.data[DOMAIN][entry.entry_id]
     coordinator.async_set_poll_interval(
         entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+    )
+    coordinator.async_set_price(
+        entry.options.get(CONF_PRICE_PER_KWH, DEFAULT_PRICE_PER_KWH)
     )
 
 

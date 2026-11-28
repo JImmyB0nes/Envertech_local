@@ -50,6 +50,10 @@ This fork is maintained by [JimmyBones](https://github.com/JImmyB0nes). It is ba
 - 🏡 **System totals**: total power and lifetime energy
 - 📅 **Daily / monthly / yearly energy** sensors that survive restarts
 - 📈 **Energy Dashboard ready**: all energy sensors use `device_class: energy` and `state_class: total_increasing`
+- 🔝 **Peak power today**, for the inverter and for each panel, reset at local midnight
+- 🎚️ **Power limit**: read and set the output cap (600–2000 W, fixed steps)
+- 💶 **Earnings** from produced energy and a price you set (currency from Home Assistant)
+- 🟢 **Online** status for automations
 - 🌍 Translations: **English, German and Polish**
 - 🧩 Installable via **HACS**, with no YAML to write
 
@@ -57,7 +61,7 @@ This fork is maintained by [JimmyBones](https://github.com/JImmyB0nes). It is ba
 
 ### HACS (recommended)
 
-The HACS default listing still points to the old `jimmybonesde/Envertech_local` address while the move to this repository is processed. Until then, add it as a custom repository:
+The integration is listed in the HACS default catalog as `envertech_inverter`. If your HACS does not show it yet, add it as a custom repository:
 
 [![Add this integration as a HACS custom repository.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=JImmyB0nes&repository=Envertech_local&category=integration)
 
@@ -102,6 +106,20 @@ By default the inverter is polled every **5 seconds**. This is configurable per 
 
 A longer interval reduces traffic on the local network, which can be useful when you run several inverters or when the inverter occasionally drops short polls. The default `5 s` gives the freshest values and is recommended for most setups.
 
+### Electricity price (options)
+
+**Total earnings** and **Earnings today** multiply produced energy by a price:
+
+1. Open **Configure** on the integration entry (same place as the poll interval).
+2. Set **Electricity price (per kWh)**. The default is `0.30`.
+3. Save. The earnings sensors update without a restart.
+
+The unit is the currency configured in Home Assistant.
+
+### Power limit
+
+The device page has a **Power limit** dropdown. Choosing a value writes that cap to the inverter and shows it only after the inverter confirms the new limit. The steps are 600, 800, 1200, 1400, 1440, 1600, 1640, 1800 and 2000 W. **Maximum power** and **Power utilisation** show the active cap and how much of it the inverter is using.
+
 ## 📊 Sensors
 
 The integration creates **one device per config entry** (`Envertech API <serial>`, manufacturer *JimmyBones*, model *Microinverter*). The firmware version is shown as the device's software version.
@@ -118,6 +136,7 @@ These are created for every panel `n` (1, 2, …) that the inverter reports. The
 | 🌡️ | `P<n> Temperature` | `temperature` | °C | `temperature` | `measurement` | Temperature reported by the micro-inverter module |
 | 🏭 | `P<n> Grid Voltage` | `grid_voltage` | V | `voltage` | `measurement` | AC grid voltage measured by the module |
 | 〰️ | `P<n> Frequency` | `frequency` | Hz | `frequency` | `measurement` | AC grid frequency |
+| 🔝 | `P<n> Peak Power` | `peak_power_daily` | W | `power` | `measurement` | Highest panel power since local midnight |
 | 🆔 | `P<n> Module Serial` | `mi_sn` | – | – | – | *Diagnostic* entity: serial number of the module |
 
 Every per-panel sensor also has a `serial_number` attribute containing the module serial.
@@ -134,6 +153,15 @@ These sensors belong to the device. Their names are translated (English, German,
 | 🗓️ | Monthly energy | `energy_monthly` | kWh | `energy` | `total_increasing` | Energy in the current month |
 | 📆 | Yearly energy | `energy_yearly` | kWh | `energy` | `total_increasing` | Energy in the current year |
 | 🧠 | Firmware version | `firmware_version` | – | – | – | *Diagnostic* entity, format `x/y` |
+| 🔝 | Peak power today | `peak_power_daily` | W | `power` | `measurement` | Highest total power since local midnight |
+| 💶 | Total earnings | `earnings_total` | currency | `monetary` | `total_increasing` | Lifetime energy × price |
+| 💶 | Earnings today | `earnings_today` | currency | `monetary` | `total_increasing` | Daily energy × price |
+| 🎚️ | Maximum power | `max_power` | W | `power` | `measurement` | Active output cap read from the inverter |
+| 📊 | Power utilisation | `power_percentage` | % | `power_factor` | `measurement` | Current power relative to the cap |
+| 🔌 | Energy meter type | `emeter_type` | – | – | – | *Diagnostic*, disabled by default |
+| 〰️ | Measured phase | `mi_phase` | – | – | – | *Diagnostic*, disabled by default |
+
+**Online** is a binary sensor (`connectivity`) on the same device. **Power limit** is a select entity with the watt steps listed above.
 
 Numbers are rounded to 2 decimal places. The **daily/monthly/yearly** sensors are derived from *Total energy*. When a new period starts, they store the current total as an offset. They keep `offset`, `period_marker` and `last_reset` as attributes and restore them after a restart, so values don't jump back to zero when Home Assistant restarts.
 

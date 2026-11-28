@@ -16,9 +16,6 @@ def period_marker_for(key: str, now: datetime) -> str:
     raise ValueError(f"Unsupported period key: {key}")
 
 
-# Tolerated drop of the running total (kWh) before it is treated as a reset.
-# total_energy is the sum of module lifetime energies, so it can legitimately
-# decrease when a module is unplugged or the inverter counter resets.
 ROLLBACK_TOLERANCE = 0.01
 
 
@@ -49,7 +46,6 @@ def compute_period_energy(
         new_offset = float(current_total)
         last_reset = now
     elif float(current_total) + ROLLBACK_TOLERANCE < new_offset:
-        # Running total dropped below the stored offset: re-base it.
         new_offset = float(current_total)
         last_reset = now
 

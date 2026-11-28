@@ -32,7 +32,7 @@ def _install_ha_stubs() -> None:
         def __init__(self, *args, **kwargs) -> None:
             pass
 
-    class DataUpdateCoordinator:  # minimal stand-in for the base class
+    class DataUpdateCoordinator:
         def __class_getitem__(cls, item):
             return cls
 
@@ -59,10 +59,9 @@ def _install_ha_stubs() -> None:
 def _make_coordinator() -> object:
     _install_ha_stubs()
 
-    # Make relative imports (``from .panels import ...``) resolvable.
     if "envertech_inverter" not in sys.modules:
         pkg = types.ModuleType("envertech_inverter")
-        pkg.__path__ = [str(_PKG)]  # mark as package
+        pkg.__path__ = [str(_PKG)]
         sys.modules["envertech_inverter"] = pkg
     panels = load("panels")
     sys.modules.setdefault("envertech_inverter.panels", panels)
@@ -70,7 +69,6 @@ def _make_coordinator() -> object:
     name = "envertech_inverter.coordinator"
     cached = sys.modules.get(name)
     if cached is None or not hasattr(cached, "InverterSocketCoordinator"):
-        # (Re)load the module so it is fully initialised.
         sys.modules.pop(name, None)
         spec = importlib.util.spec_from_file_location(name, _PKG / "coordinator.py")
         assert spec and spec.loader
@@ -82,7 +80,6 @@ def _make_coordinator() -> object:
 
     cls = coordinator_mod.InverterSocketCoordinator
     coord = object.__new__(cls)
-    # Attributes normally set in __init__:
     coord.hass = object()
     coord.ip = "127.0.0.1"
     coord.port = 14889
@@ -106,12 +103,10 @@ def _make_coordinator() -> object:
 def test_stale_panel_values_are_dropped_after_missing_packets() -> None:
     coord = _make_coordinator()
 
-    # Packet 1: two panels report.
     coord._handle_data({"0_power": 10.0, "1_power": 20.0, "total_power": 30.0})
     assert coord.data.get("0_power") == 10.0
     assert coord.data.get("1_power") == 20.0
 
-    # Panel 0 stops reporting; counter must reach the limit first.
     coord._handle_data({"1_power": 20.0, "total_power": 20.0})
     assert "0_power" in coord.data
     coord._handle_data({"1_power": 20.0, "total_power": 20.0})
@@ -120,7 +115,6 @@ def test_stale_panel_values_are_dropped_after_missing_packets() -> None:
     assert "0_power" not in coord.data
     assert coord.number_of_panels == 1
 
-    # Panel comes back and is tracked again.
     coord._handle_data({"0_power": 15.0, "1_power": 20.0, "total_power": 35.0})
     assert coord.data.get("0_power") == 15.0
     assert coord.number_of_panels == 2

@@ -11,19 +11,32 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .command import exchange
+from .earnings import price_per_kwh
 from .panels import panel_indices
+from .power import code_for_watts
 from .protocol import (
+    CONTROL_ACK,
+    CONTROL_DATA_RESPONSE,
+    CONTROL_POWER_CONTROL,
     build_inverter_break_command,
+    build_inverter_powercontrol_command,
     build_inverter_request,
+    build_inverter_status_request,
     parse_inverter_response,
+    parse_power_control_ack,
+    parse_status_response,
 )
 from .stream import run_with_reconnect, stream_inverter
-from .const import CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL
+from .const import (
+    CONF_POLL_INTERVAL,
+    CONF_PRICE_PER_KWH,
+    DEFAULT_POLL_INTERVAL,
+    DEFAULT_PRICE_PER_KWH,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
-# A panel value that is missing from this many consecutive packets is dropped
-# from the cache so removed modules do not show stale values forever.
 STALE_PACKET_LIMIT = 3
 
 
@@ -31,8 +44,6 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
     """Keep a TCP stream to the inverter alive and push updates to entities."""
 
     def __init__(self, hass: HomeAssistant, ip: str, port: int, sn: str) -> None:
-        # No polling: the stream pushes updates as soon as a packet arrives,
-        # so a periodic refresh would only add wakeups without new data.
         super().__init__(
             hass,
             _LOGGER,
@@ -49,9 +60,12 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self.last_loss: datetime | None = None
         self.reconnect_count = 0
         self.poll_interval = DEFAULT_POLL_INTERVAL
+        self.price = DEFAULT_PRICE_PER_KWH
         self._entry: ConfigEntry | None = None
         self._stream_task: asyncio.Task | None = None
         self._stale_counters: dict[str, int] = {}
+        self.power_limit: int | None = None
+        self._command_lock = asyncio.Lock()
 
     async def _async_update_data(self) -> dict:
         """Return latest cached stream data for coordinator consumers."""
@@ -67,6 +81,9 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self._entry = entry
         self.poll_interval = int(
             entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+        )
+        self.price = price_per_kwh(
+            entry.options.get(CONF_PRICE_PER_KWH, DEFAULT_PRICE_PER_KWH)
         )
         if self._stream_task and not self._stream_task.done():
             return
@@ -94,6 +111,72 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 self._async_run(),
                 f"envertech_inverter_stream_{self.sn}",
             )
+
+    @callback
+    def async_set_price(self, price: object) -> None:
+        """Apply a new electricity price and push it to the earnings entities.
+
+        Called from the options-flow update listener. The price is read back
+        from the raw option value, so a bad or missing entry option never
+        reaches an entity as a number and cannot make the earnings look wrong.
+        """
+        self.price = price_per_kwh(price)
+        self.async_update_listeners()
+
+    async def async_set_power_limit(self, watts: int | None) -> bool:
+        """Ask the inverter to use ``watts`` as its output cap.
+
+        Uses a short-lived socket (see :mod:`.command`) so the live-data stream
+        keeps running undisturbed. The inverter acknowledges the write with the
+        same opcode, echoing the applied code, so the result is verified rather
+        than assumed. Returns ``True`` only when the inverter confirms the
+        exact value; on failure the previous limit stays in effect.
+        """
+        code = code_for_watts(watts) if watts is not None else None
+        if code is None:
+            return False
+        request = build_inverter_powercontrol_command(self.sn, code)
+        if not request:
+            return False
+
+        async with self._command_lock:
+            frame = await exchange(
+                self.ip,
+                self.port,
+                request,
+                CONTROL_POWER_CONTROL,
+                skip_codes=(CONTROL_DATA_RESPONSE, CONTROL_ACK),
+            )
+        if parse_power_control_ack(frame or []) == watts:
+            self.power_limit = watts
+            self.async_update_listeners()
+            return True
+        return False
+
+    async def async_read_power_limit(self) -> int | None:
+        """Read the current output cap from the inverter.
+
+        The status request is answered on a fresh connection with a status
+        frame carrying the watt code; the live-data socket is never touched.
+        The result is returned and cached so the select entity can offer it as
+        the current choice. ``None`` means the inverter did not answer.
+        """
+        request = build_inverter_status_request(self.sn)
+        if not request:
+            return None
+        async with self._command_lock:
+            frame = await exchange(
+                self.ip,
+                self.port,
+                request,
+                CONTROL_ACK,
+                skip_codes=(CONTROL_DATA_RESPONSE,),
+            )
+        watts = parse_status_response(frame or [])
+        if watts is not None:
+            self.power_limit = watts
+            self.async_update_listeners()
+        return self.power_limit
 
     async def async_shutdown(self) -> None:
         """Stop the background stream."""
@@ -133,7 +216,6 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         for key, val in update.items():
             self.data[key] = round(val, 2) if isinstance(val, float) else val
             self._stale_counters[key] = 0
-        # Drop cached values that stopped arriving (removed modules).
         for key in [k for k, n in self._stale_counters.items() if k not in update]:
             self._stale_counters[key] += 1
             if self._stale_counters[key] >= STALE_PACKET_LIMIT:
@@ -151,5 +233,4 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
             self.connected = False
             self.last_loss = dt_util.utcnow()
             self.reconnect_count += 1
-            # Mark entities unavailable instead of showing stale values.
             self.async_update_listeners()
