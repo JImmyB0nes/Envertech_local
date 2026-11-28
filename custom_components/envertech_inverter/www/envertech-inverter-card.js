@@ -637,6 +637,7 @@ class EnvertechInverterCard extends HTMLElement {
     this._config = next;
     if (previous !== saved) {
       this._picked = "";
+      this._openPanels = null;
       this._spark = "";
       this._sparkMeta = null;
       this._today = "";
@@ -1020,7 +1021,7 @@ class EnvertechInverterCard extends HTMLElement {
                 <section class="tile today"><h3><ha-icon icon="mdi:chart-areaspline"></ha-icon>${esc(t(hass, "todayChart"))}</h3><strong class="badge" data-slot="todaybadge"></strong><div data-slot="todaychart"></div></section>
                 <section class="tile"><h3><ha-icon icon="mdi:chart-bar"></ha-icon>${esc(t(hass, "days"))}</h3><div class="days" data-slot="days"></div></section>
               </div>
-              ${panels.length ? `<div class="foldbar"><h3><ha-icon icon="mdi:solar-panel"></ha-icon>${esc(t(hass, "panels"))}</h3><button type="button" class="textbtn" data-slot="fold">${esc(t(hass, "collapse"))}</button></div><div class="pcards">${detailHtml}</div>` : ""}
+              ${panels.length ? `<div class="foldbar"><h3><ha-icon icon="mdi:solar-panel"></ha-icon>${esc(t(hass, "panels"))}</h3><button type="button" class="textbtn" data-slot="fold">${esc(t(hass, "expand"))}</button></div><div class="pcards">${detailHtml}</div>` : ""}
               ${overview ? "" : `<div class="control"><div class="who"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(t(hass, "control"))}</span></div><label><span class="kicker"><ha-icon icon="mdi:speedometer"></ha-icon>${esc(t(hass, "limit"))}</span><select data-slot="limit"></select></label></div>`}
               </div>`
             : `<div class="empty"><ha-icon icon="mdi:solar-power-variant-outline"></ha-icon><p>${esc(t(hass, "missing"))}</p></div>`
@@ -1307,7 +1308,7 @@ class EnvertechInverterCard extends HTMLElement {
 
   _panelOpen(index) {
     if (!this._openPanels) {
-      return true;
+      return false;
     }
     return this._openPanels.has(index);
   }
@@ -1317,7 +1318,7 @@ class EnvertechInverterCard extends HTMLElement {
       return;
     }
     this._openPanels = new Set(
-      [...this.shadowRoot.querySelectorAll(".pcell")].map((article) => Number(article.dataset.panel))
+      [...this.shadowRoot.querySelectorAll(".pcell.open")].map((article) => Number(article.dataset.panel))
     );
   }
 

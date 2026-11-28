@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-11-28
+
+### Changed
+
+- Panel details on a single inverter start collapsed. Each input still shows its power. Open one input, or all of them, for voltage, temperature and energy. Switching inverter folds them again.
+
 ## [1.5.3] - 2026-11-28
 
 ### Added
