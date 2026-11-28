@@ -37,13 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Integration domain renamed from `envertech_local` to `envertech_inverter`.** The
-  `envertech_local` domain is already used by another integration in the HACS catalog
-  ([SyntaxSorcerer7/envertech-local](https://github.com/SyntaxSorcerer7/envertech-local)).
-  Home Assistant allows only one integration per domain; two of them installed side by side
-  break the config entries of whichever loads second.
-- Folder, `DOMAIN`, manifest `domain`/`loggers`, translations, coordinator logger names and
-  README links updated accordingly.
+- **Integration domain renamed from `envertech_local` to `envertech_inverter`.**
 
 ### Action required
 
