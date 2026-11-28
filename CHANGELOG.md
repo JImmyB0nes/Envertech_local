@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-11-28
+
+### Changed
+
+- The Envertech Inverter card is laid out as an overview: inputs feed the
+  inverter, a power gauge shows output, and chips cover today's energy and
+  earnings. Below that are a 24-hour chart, today's yield beside the last
+  seven days, panel cards and the power-limit control.
+- Panel cards fold one by one or all at once. They start open.
+
 ## [1.5.1] - 2026-11-28
 
 ### Added
