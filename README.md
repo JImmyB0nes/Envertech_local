@@ -123,7 +123,7 @@ The unit is the currency configured in Home Assistant.
 
 The integration ships its own Lovelace card. No extra cards from HACS. After you update and restart Home Assistant, open a dashboard, choose **Add card** and pick **Envertech Inverter**.
 
-With one inverter the card fills itself in. With more than one, it opens on a **combined overview**: live power, yield, earnings and the charts are summed, and each inverter is its own row. Pick an inverter in the dropdown to see its inputs and power limit. Panel details start collapsed. Each input still shows its power, and you can open one input or all of them. The card editor can pin a device. A card that already has a saved device keeps showing that inverter.
+With one inverter the card fills itself in. With more than one, it opens on a **combined overview**: live power, yield, earnings and the charts are summed, and each inverter is its own row. Pick an inverter in the dropdown, or tap its row, to see its inputs and power limit. Panel details start collapsed. Each input still shows its power, and you can open one input or all of them. The card remembers that choice for each inverter in this browser. The card editor can pin a device and name the inputs. A blank name stays Input 1, Input 2, and so on. A card that already has a saved device keeps showing that inverter.
 
 The card follows the language of Home Assistant (English, German or Polish).
 
