@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-11-28
+
+### Added
+
+- The Envertech Inverter card opens on a combined overview when more than one
+  inverter is installed. Live power, today's energy, earnings, the month and
+  the year are sums. Peak power is the high point of the combined curve.
+  The flow lists each inverter. The 24-hour chart draws that total plus one
+  line per inverter, and today's yield and the last seven days are sums.
+  Inputs and the power-limit control stay on a single inverter. Hovering a
+  chart shows the values at that point.
+
+### Fixed
+
+- A removed inverter no longer falls through to another inverter's power
+  limit. Totals in the overview keep the last known value when one inverter
+  drops offline; live power does not. A gap in the power history stops
+  holding the last watts, and today's yield ignores the previous day. Chart
+  axes, tooltips and the seven-day bars follow the dashboard language. Hover
+  stays in place while the card refreshes.
+
 ## [1.5.2] - 2026-11-28
 
 ### Changed
