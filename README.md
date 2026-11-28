@@ -29,14 +29,13 @@
 
 > [!IMPORTANT]
 > **Domain rename in 1.4.0:** The integration domain changed from `envertech_local` to
-> `envertech_inverter`, 
+> `envertech_inverter`,
+> 
 > **After updating, existing setups need to be re-added:** remove the old Envertech Local
 > integration entry (this also removes its entities), update the integration, restart Home
 > Assistant, and set the integration up again via the config flow. Energy history is kept
 > per device where possible, but sensor entities get new unique ids, so you may need to
 > re-add them to the Energy Dashboard.
-
-This fork is maintained by [JimmyBones](https://github.com/JImmyB0nes). It is based on [Kaiserdragon2/Envertech_local](https://github.com/Kaiserdragon2/Envertech_local).
 
 ---
 
