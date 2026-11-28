@@ -17,6 +17,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import InverterSocketCoordinator
+from .frontend import async_register_card
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the Envertech Local component."""
+    await async_register_card(hass)
     return True
 
 
@@ -38,6 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     sn = entry.data[CONF_UNIQUE_ID]
     port = entry.data[CONF_PORT]
 
+    await async_register_card(hass)
     coordinator = InverterSocketCoordinator(hass, ip, port, sn)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 

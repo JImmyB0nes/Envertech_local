@@ -51,6 +51,7 @@
 - 🎚️ **Power limit**: read and set the output cap (600–2000 W, fixed steps)
 - 💶 **Earnings** from produced energy and a price you set (currency from Home Assistant)
 - 🟢 **Online** status for automations
+- 🗂️ **Dashboard card** installed with the integration (no extra HACS cards)
 - 🌍 Translations: **English, German and Polish**
 - 🧩 Installable via **HACS**, with no YAML to write
 
@@ -112,6 +113,18 @@ A longer interval reduces traffic on the local network, which can be useful when
 3. Save. The earnings sensors update without a restart.
 
 The unit is the currency configured in Home Assistant.
+
+## 🗂️ Dashboard card
+
+The integration ships its own Lovelace card. After you update and restart Home Assistant, open a dashboard, choose **Add card** and pick **Envertech Inverter**.
+
+With one inverter the card fills itself in. With more than one, choose the device in the card editor. The card reads the entities of that device, so nothing has to be renamed.
+
+It shows whether the inverter is online, the live power against the active limit, each panel, today's energy, earnings and peak, a 24-hour power graph, energy for the last seven days, per-panel details and the power-limit dropdown.
+
+```yaml
+type: custom:envertech-inverter-card
+```
 
 ### Power limit
 

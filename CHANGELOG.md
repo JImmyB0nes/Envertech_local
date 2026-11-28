@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-11-28
+
+### Added
+
+- **Envertech Inverter Lovelace card.** It is installed with the integration
+  and shows up in the card picker. One card covers live power, the panels,
+  today's energy and earnings, a 24-hour power graph, the last seven days,
+  panel details and the power-limit control. No extra frontend plugins.
+
 ## [1.5.0] - 2026-11-28
 
 ### Added
