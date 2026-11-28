@@ -25,6 +25,18 @@ const PANEL_KEYS = [
   "mi_sn",
 ];
 
+const REMEMBER_KEYS = new Set([
+  "max_power",
+  "energy_daily",
+  "energy_monthly",
+  "energy_yearly",
+  "earnings_today",
+  "earnings_total",
+  "peak_power_daily",
+]);
+
+const DAILY_KEYS = new Set(["energy_daily", "earnings_today", "peak_power_daily"]);
+
 const PANEL_COLORS = [
   "#3d8bfd",
   "#2f9e44",
@@ -73,6 +85,7 @@ const TEXT = {
     panels: "Inputs",
     expand: "Expand",
     collapse: "Collapse",
+    overview: "Overview",
   },
   de: {
     missing: "Noch kein Envertech-Wechselrichter eingerichtet.",
@@ -110,6 +123,7 @@ const TEXT = {
     panels: "Eingänge",
     expand: "Aufklappen",
     collapse: "Einklappen",
+    overview: "Gesamtübersicht",
   },
   pl: {
     missing: "Nie skonfigurowano jeszcze falownika Envertech.",
@@ -147,11 +161,13 @@ const TEXT = {
     panels: "Wejścia",
     expand: "Rozwiń",
     collapse: "Zwiń",
+    overview: "Podsumowanie",
   },
 };
 
 function language(hass) {
-  const code = (hass.locale && hass.locale.language) || hass.language || "en";
+  const raw = (hass && hass.locale && hass.locale.language) || (hass && hass.language) || "en";
+  const code = String(raw).toLowerCase().split(/[-_]/)[0];
   return TEXT[code] ? code : "en";
 }
 
@@ -210,30 +226,225 @@ function pretty(hass, entityId) {
   return unit ? `${state.state} ${unit}` : state.state;
 }
 
-function pointsFromRows(rows) {
+function pointsFromRows(rows, zeroMissing) {
+  if (!Array.isArray(rows)) {
+    return [];
+  }
   return rows
     .map((row) => {
+      if (!row || typeof row !== "object") {
+        return null;
+      }
       const raw = row.s !== undefined ? row.s : row.state;
-      const value = Number(raw);
+      let value = Number(raw);
+      if (!Number.isFinite(value)) {
+        if (zeroMissing && (raw === "unavailable" || raw === "unknown")) {
+          value = 0;
+        } else {
+          return null;
+        }
+      }
       let time = NaN;
       if (row.last_changed) {
         time = new Date(row.last_changed).getTime();
-      } else if (row.lu) {
-        time = Number(row.lu) * 1000;
+      } else if (row.last_updated) {
+        time = new Date(row.last_updated).getTime();
+      } else if (row.lu !== undefined || row.lc !== undefined) {
+        time = stampMs(row.lu !== undefined ? row.lu : row.lc);
       }
       return { t: time, v: value };
     })
-    .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v));
+    .filter((point) => point && Number.isFinite(point.t) && Number.isFinite(point.v));
 }
 
-function pointsFromHistory(payload) {
-  const rows = Array.isArray(payload) ? payload[0] || [] : [];
-  return pointsFromRows(rows);
+function stampMs(value) {
+  if (typeof value === "number") {
+    return value < 1e12 ? value * 1000 : value;
+  }
+  const numeric = Number(value);
+  if (Number.isFinite(numeric) && String(value).trim() !== "" && !String(value).includes("-")) {
+    return numeric < 1e12 ? numeric * 1000 : numeric;
+  }
+  const parsed = new Date(value).getTime();
+  return parsed;
 }
 
 function thin(points, max) {
-  const step = Math.max(1, Math.ceil(points.length / max));
-  return points.filter((_, index) => index % step === 0);
+  if (points.length <= max) {
+    return points;
+  }
+  const step = Math.ceil(points.length / max);
+  const kept = points.filter((_, index) => index % step === 0);
+  const last = points[points.length - 1];
+  if (kept[kept.length - 1] !== last) {
+    kept.push(last);
+  }
+  return kept;
+}
+
+function sortedPoints(rows, zeroMissing) {
+  return pointsFromRows(rows, zeroMissing).sort((a, b) => a.t - b.t);
+}
+
+function rowsForIds(payload, ids) {
+  const lists = Array.isArray(payload) ? payload : [];
+  const nonempty = lists.filter((rows) => Array.isArray(rows) && rows.length);
+  const located = new Map();
+  let identified = 0;
+  for (const rows of nonempty) {
+    const id = rows[0] && rows[0].entity_id;
+    if (id) {
+      located.set(String(id).toLowerCase(), rows);
+      identified += 1;
+    }
+  }
+  if (nonempty.length && identified === nonempty.length) {
+    return ids.map((id) => located.get(String(id).toLowerCase()) || []);
+  }
+  if (lists.length === ids.length) {
+    return ids.map((_, index) => (Array.isArray(lists[index]) ? lists[index] : []));
+  }
+  return ids.map(() => []);
+}
+
+function holdSum(series) {
+  const stamps = [];
+  const seen = new Set();
+  for (const points of series) {
+    for (const point of points) {
+      if (!seen.has(point.t)) {
+        seen.add(point.t);
+        stamps.push(point.t);
+      }
+    }
+  }
+  stamps.sort((a, b) => a - b);
+  const cursor = series.map(() => 0);
+  const last = series.map(() => 0);
+  const started = series.map(() => false);
+  const out = [];
+  for (const time of stamps) {
+    let total = 0;
+    for (let index = 0; index < series.length; index += 1) {
+      const points = series[index];
+      while (cursor[index] < points.length && points[cursor[index]].t <= time) {
+        last[index] = points[cursor[index]].v;
+        started[index] = true;
+        cursor[index] += 1;
+      }
+      if (started[index]) {
+        total += last[index];
+      }
+    }
+    out.push({ t: time, v: total });
+  }
+  return out;
+}
+
+function peakSince(points, midnight) {
+  let peak = null;
+  for (const point of points) {
+    if (point.t < midnight) {
+      continue;
+    }
+    if (peak === null || point.v > peak) {
+      peak = point.v;
+    }
+  }
+  return peak;
+}
+
+function localMidnight() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  return start.getTime();
+}
+
+function firstEntity(devices, key) {
+  for (const device of devices) {
+    if (device.map[key]) {
+      return device.map[key];
+    }
+  }
+  return "";
+}
+
+function formatLike(hass, entityId, value) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  const state = entityId && hass.states[entityId];
+  if (state && typeof hass.formatEntityState === "function") {
+    const override = String(Math.round(value * 1000) / 1000);
+    try {
+      const formatted = hass.formatEntityState(state, override);
+      const dead = state.state === "unavailable" || state.state === "unknown";
+      const ignored = dead && formatted === hass.formatEntityState(state);
+      if (formatted && !ignored) {
+        return formatted;
+      }
+    } catch (err) {
+      return formatPlain(hass, state, value);
+    }
+  }
+  return formatPlain(hass, state, value);
+}
+
+function formatPlain(hass, state, value) {
+  const attributes = (state && state.attributes) || {};
+  const unit = attributes.unit_of_measurement || "";
+  const lang = language(hass);
+  if (attributes.device_class === "monetary") {
+    const fromUnit = /^[A-Z]{3}$/.test(unit) ? unit : "";
+    const currency = fromUnit || (hass.config && hass.config.currency) || "";
+    if (/^[A-Z]{3}$/.test(currency)) {
+      try {
+        return value.toLocaleString(lang, {
+          style: "currency",
+          currency,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      } catch (err) {
+        return unit ? `${value.toLocaleString(lang)} ${unit}` : value.toLocaleString(lang);
+      }
+    }
+  }
+  const digits = unit === "W" ? 0 : unit === "%" ? 1 : 2;
+  const text = value.toLocaleString(lang, {
+    minimumFractionDigits: unit === "%" ? 0 : digits,
+    maximumFractionDigits: digits,
+  });
+  return unit ? `${text} ${unit}` : text;
+}
+
+function formatMeasure(value, unit, lang) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  const locale = lang || "en";
+  if (unit === "W") {
+    if (Math.abs(value) >= 1000) {
+      return `${(value / 1000).toLocaleString(locale, { maximumFractionDigits: 2 })} kW`;
+    }
+    return `${Math.round(value).toLocaleString(locale)} W`;
+  }
+  return `${value.toLocaleString(locale, { maximumFractionDigits: 2 })} ${unit}`;
+}
+
+function valueAt(points, time) {
+  if (!points.length || time < points[0].t) {
+    return null;
+  }
+  let last = null;
+  for (const point of points) {
+    if (point.t <= time + 1) {
+      last = point.v;
+    } else {
+      break;
+    }
+  }
+  return last;
 }
 
 function clockLabel(time, lang) {
@@ -249,23 +460,29 @@ function niceCeiling(value) {
   return steps.find((step) => step >= target) || Math.ceil(target / 1000) * 1000;
 }
 
-function axisNumber(value, unit) {
+function axisNumber(value, unit, lang) {
+  const locale = lang || "en";
   if (unit === "W") {
     if (value >= 1000) {
-      const kw = value / 1000;
-      const text = Number.isInteger(kw) ? String(kw) : kw.toFixed(1);
-      return `${text} kW`;
+      return `${(value / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} kW`;
     }
-    return `${Math.round(value)} W`;
+    return `${Math.round(value).toLocaleString(locale)} W`;
   }
-  const text = value >= 10 ? value.toFixed(0) : String(Number(value.toFixed(1)));
-  return `${text} ${unit}`;
+  const digits = value >= 10 ? 0 : 1;
+  return `${value.toLocaleString(locale, { maximumFractionDigits: digits })} ${unit}`;
 }
 
 function curve(coords) {
   if (!coords.length) {
     return "";
   }
+  let minY = coords[0][1];
+  let maxY = coords[0][1];
+  for (const coord of coords) {
+    minY = Math.min(minY, coord[1]);
+    maxY = Math.max(maxY, coord[1]);
+  }
+  const clampY = (value) => Math.min(maxY, Math.max(minY, value));
   let line = `M${coords[0][0].toFixed(1)},${coords[0][1].toFixed(1)}`;
   for (let index = 0; index < coords.length - 1; index += 1) {
     const previous = coords[index === 0 ? 0 : index - 1];
@@ -273,9 +490,9 @@ function curve(coords) {
     const next = coords[index + 1];
     const after = coords[index + 2] || next;
     const c1x = current[0] + (next[0] - previous[0]) / 6;
-    const c1y = current[1] + (next[1] - previous[1]) / 6;
+    const c1y = clampY(current[1] + (next[1] - previous[1]) / 6);
     const c2x = next[0] - (after[0] - current[0]) / 6;
-    const c2y = next[1] - (after[1] - current[1]) / 6;
+    const c2y = clampY(next[1] - (after[1] - current[1]) / 6);
     line += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${next[0].toFixed(1)},${next[1].toFixed(1)}`;
   }
   return line;
@@ -284,20 +501,21 @@ function curve(coords) {
 function plot(svg, yLabels, xLabels) {
   const y = yLabels.map((label) => `<span>${esc(label)}</span>`).join("");
   const x = xLabels.map((label) => `<span>${esc(label)}</span>`).join("");
-  return `<div class="plot"><div class="yaxis">${y}</div><div class="plot-main">${svg}<div class="axis">${x}</div></div></div>`;
+  return `<div class="plot"><div class="yaxis">${y}</div><div class="plot-main">${svg}<div class="hair"></div><div class="axis">${x}</div></div></div>`;
 }
 
-function sparkline(points, lang) {
+function sparkline(points, lang, name) {
   if (points.length < 2) {
-    return "";
+    return { html: "", meta: null };
   }
   const width = 320;
   const height = 120;
+  const pad = 2;
   const minT = points[0].t;
   const maxT = points[points.length - 1].t;
   const top = niceCeiling(Math.max(...points.map((point) => point.v)));
   const coords = points.map((point) => {
-    const x = ((point.t - minT) / (maxT - minT || 1)) * (width - 4) + 2;
+    const x = ((point.t - minT) / (maxT - minT || 1)) * (width - pad * 2) + pad;
     const y = height - 8 - (point.v / top) * (height - 16);
     return [x, y];
   });
@@ -305,17 +523,28 @@ function sparkline(points, lang) {
   const last = coords[coords.length - 1];
   const area = `${line} L${last[0].toFixed(1)},${height} L${coords[0][0].toFixed(1)},${height} Z`;
   const svg = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="envertech-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f6b21a" stop-opacity="0.45"/><stop offset="100%" stop-color="#f6b21a" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#envertech-fill)"></path><path d="${line}" class="line" vector-effect="non-scaling-stroke"></path></svg>`;
-  const yLabels = [top, top / 2, 0].map((value) => axisNumber(value, "kWh"));
+  const yLabels = [top, top / 2, 0].map((value) => axisNumber(value, "kWh", lang));
   const xLabels = [0, 0.5, 1].map((part) => clockLabel(minT + (maxT - minT) * part, lang));
-  return plot(svg, yLabels, xLabels);
+  return {
+    html: plot(svg, yLabels, xLabels),
+    meta: {
+      width,
+      pad,
+      minT,
+      maxT,
+      unit: "kWh",
+      series: [{ name: name || "", color: "#f6b21a", points }],
+    },
+  };
 }
 
 function multiChart(series, lang) {
   const width = 360;
   const height = 128;
+  const pad = 4;
   const usable = series.filter((item) => item.points.length > 1);
   if (!usable.length) {
-    return "";
+    return { html: "", meta: null };
   }
   const all = usable.flatMap((item) => item.points);
   const minT = Math.min(...all.map((point) => point.t));
@@ -323,13 +552,13 @@ function multiChart(series, lang) {
   const top = niceCeiling(Math.max(...all.map((point) => point.v)));
   const toCoords = (points) =>
     points.map((point) => [
-      ((point.t - minT) / (maxT - minT || 1)) * (width - 8) + 4,
+      ((point.t - minT) / (maxT - minT || 1)) * (width - pad * 2) + pad,
       height - 8 - (point.v / top) * (height - 16),
     ]);
   const grids = [0.25, 0.5, 0.75]
     .map((part) => {
       const y = (height - 8 - part * (height - 16)).toFixed(1);
-      return `<line x1="4" y1="${y}" x2="${width - 4}" y2="${y}" class="grid"/>`;
+      return `<line x1="${pad}" y1="${y}" x2="${width - pad}" y2="${y}" class="grid"/>`;
     })
     .join("");
   const ordered = [...usable.filter((item) => !item.wide), ...usable.filter((item) => item.wide)];
@@ -339,14 +568,31 @@ function multiChart(series, lang) {
       return `<path d="${curve(coords)}" fill="none" stroke="${item.color}" stroke-width="${item.wide ? 2.6 : 1.5}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
     })
     .join("");
-  const total = usable.find((item) => item.wide) || usable[0];
-  const areaCoords = toCoords(total.points);
-  const end = areaCoords[areaCoords.length - 1];
-  const area = `${curve(areaCoords)} L${end[0].toFixed(1)},${height} L${areaCoords[0][0].toFixed(1)},${height} Z`;
-  const svg = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="envertech-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f6b21a" stop-opacity="0.28"/><stop offset="100%" stop-color="#f6b21a" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#envertech-band)"></path>${grids}${paths}</svg>`;
-  const yLabels = [top, top / 2, 0].map((value) => axisNumber(value, "W"));
+  const total = usable.find((item) => item.wide);
+  let area = "";
+  if (total) {
+    const areaCoords = toCoords(total.points);
+    const end = areaCoords[areaCoords.length - 1];
+    area = `<path d="${curve(areaCoords)} L${end[0].toFixed(1)},${height} L${areaCoords[0][0].toFixed(1)},${height} Z" fill="url(#envertech-band)"></path>`;
+  }
+  const svg = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="envertech-band" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f6b21a" stop-opacity="0.28"/><stop offset="100%" stop-color="#f6b21a" stop-opacity="0"/></linearGradient></defs>${area}${grids}${paths}</svg>`;
+  const yLabels = [top, top / 2, 0].map((value) => axisNumber(value, "W", lang));
   const xLabels = [0, 0.25, 0.5, 0.75, 1].map((part) => clockLabel(minT + (maxT - minT) * part, lang));
-  return plot(svg, yLabels, xLabels);
+  return {
+    html: plot(svg, yLabels, xLabels),
+    meta: {
+      width,
+      pad,
+      minT,
+      maxT,
+      unit: "W",
+      series: usable.map((item) => ({
+        name: item.name,
+        color: item.color,
+        points: item.points,
+      })),
+    },
+  };
 }
 
 function joins(count) {
@@ -385,7 +631,29 @@ class EnvertechInverterCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = config || {};
+    const next = config || {};
+    const previous = (this._config && this._config.device) || "";
+    const saved = next.device || "";
+    this._config = next;
+    if (previous !== saved) {
+      this._picked = "";
+      this._spark = "";
+      this._sparkMeta = null;
+      this._today = "";
+      this._todayMeta = null;
+      this._days = [];
+      this._legend = "";
+      this._combinedPeak = null;
+      this._historyKey = "";
+      this._signature = "";
+    }
+    if (this.shadowRoot && this._hass) {
+      const blocked = this._historyLoading;
+      this._render();
+      if (blocked) {
+        this._refreshHistory(true);
+      }
+    }
   }
 
   set hass(hass) {
@@ -402,6 +670,9 @@ class EnvertechInverterCard extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
     }
+    if (this._hass) {
+      this._render();
+    }
   }
 
   disconnectedCallback() {
@@ -415,10 +686,67 @@ class EnvertechInverterCard extends HTMLElement {
     return this._devices || [];
   }
 
+  _wantedId() {
+    if (this._picked) {
+      return this._picked;
+    }
+    if (this._config && this._config.device) {
+      return this._config.device;
+    }
+    return "";
+  }
+
+  _view() {
+    const devices = this._deviceList();
+    const wanted = this._wantedId();
+    const known = devices.some((item) => item.id === wanted);
+    if (devices.length > 1 && (!wanted || wanted === "all" || !known)) {
+      return { overview: true, device: null, devices };
+    }
+    const device = devices.find((item) => item.id === wanted) || devices[0] || null;
+    return { overview: false, device, devices };
+  }
+
+  _read(entityId, key) {
+    const state = entityId && this._hass.states[entityId];
+    const value = num(state);
+    const keep = REMEMBER_KEYS.has(key);
+    if (!this._lastGood) {
+      this._lastGood = new Map();
+    }
+    const day = DAILY_KEYS.has(key) ? new Date().toDateString() : "";
+    if (value !== null) {
+      if (keep) {
+        this._lastGood.set(entityId, { value, day });
+      }
+      return value;
+    }
+    if (!keep) {
+      return null;
+    }
+    const saved = this._lastGood.get(entityId);
+    if (saved && saved.day === day) {
+      return saved.value;
+    }
+    return null;
+  }
+
+  _sum(devices, key) {
+    let total = 0;
+    let any = false;
+    for (const device of devices) {
+      const value = this._read(device.map[key], key);
+      if (value === null) {
+        continue;
+      }
+      any = true;
+      total += value;
+    }
+    return any ? total : null;
+  }
+
   _selectedDevice() {
-    const list = this._deviceList();
-    const wanted = (this._config && this._config.device) || this._picked;
-    return list.find((device) => device.id === wanted) || list[0] || null;
+    return this._view().device;
   }
 
   _ensureDevices() {
@@ -495,24 +823,34 @@ class EnvertechInverterCard extends HTMLElement {
     if (!this.shadowRoot || !this._hass) {
       return;
     }
-    const device = this._selectedDevice();
-    const signature = device
-      ? `${device.id}:${device.panels.length}:${this._spark}:${(this._days || []).length}`
-      : "empty";
+    const view = this._view();
+    const device = view.device;
+    const lang = language(this._hass);
+    const signature = view.overview
+      ? `all:${lang}:${view.devices.map((item) => item.id).join(",")}:${this._spark || ""}:${(this._days || []).length}`
+      : device
+        ? `${device.id}:${lang}:${device.panels.length}:${this._spark || ""}:${(this._days || []).length}`
+        : "empty";
     if (signature !== this._signature || !this.shadowRoot.querySelector("ha-card")) {
       this._signature = signature;
-      this._paint(device);
+      this._paint(view);
     }
-    this._fill(device);
+    this._fill(view);
   }
 
-  _paint(device) {
+  _paint(view) {
     const hass = this._hass;
-    const panels = device ? device.panels : [];
-    const panelHtml = panels
-      .map((panel, index) => {
+    const overview = Boolean(view && view.overview);
+    const device = view && view.device;
+    const devices = (view && view.devices) || this._deviceList();
+    const panels = !overview && device ? device.panels : [];
+    const sources = overview ? devices : panels;
+    const sourceHtml = sources
+      .map((source, index) => {
         const color = PANEL_COLORS[index % PANEL_COLORS.length];
-        return `<button type="button" class="src" data-entity="${esc(panel.power || "")}" style="--c:${color}"><ha-icon icon="mdi:solar-panel"></ha-icon><span class="src-main"><span class="src-line"><span data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
+        const entity = overview ? source.map.total_power || "" : source.power || "";
+        const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
+        return `<button type="button" class="src" data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
       })
       .join("");
     const detailHtml = panels
@@ -522,20 +860,23 @@ class EnvertechInverterCard extends HTMLElement {
         return `<article class="pcell${open ? " open" : ""}" data-panel="${index}" style="--c:${color}"><button type="button" class="phead" aria-expanded="${open ? "true" : "false"}"><ha-icon icon="mdi:solar-panel"></ha-icon><span data-slot="dlabel-${index}"></span><strong data-slot="dpower-${index}"></strong><i class="chev" aria-hidden="true"></i></button><div class="drawer"><div class="rows">${panelRows(panel, index, hass)}</div></div></article>`;
       })
       .join("");
-    const choices = this._deviceList()
-      .map((item) => `<option value="${esc(item.id)}">${esc(item.name)}</option>`)
-      .join("");
+    const choices = [
+      devices.length > 1 ? `<option value="all">${esc(t(hass, "overview"))}</option>` : "",
+      ...devices.map((item) => `<option value="${esc(item.id)}">${esc(item.name)}</option>`),
+    ].join("");
+    const ready = overview || Boolean(device);
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; container-type: inline-size; --accent: #f6b21a; --line: color-mix(in srgb, var(--primary-text-color) 8%, transparent); --tile: color-mix(in srgb, var(--primary-text-color) 5.5%, var(--card-background-color)); }
-        ha-card { display: block; padding: 16px 16px 14px; background: var(--card-background-color, transparent); color: var(--primary-text-color); }
+        ha-card { position: relative; display: block; padding: 16px 16px 14px; background: var(--card-background-color, transparent); color: var(--primary-text-color); }
         ha-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; --mdc-icon-size: 18px; width: 18px; height: 18px; color: var(--accent); }
         .top, .src, .pill, .stat, .rows div, .control, .scale, .legend, .phead, .src-line, .foldbar { display: flex; }
         .top { justify-content: space-between; gap: 12px; align-items: center; }
         .who { display: flex; gap: 12px; align-items: center; min-width: 0; }
         .mark { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--accent) 18%, transparent); }
         .mark ha-icon { --mdc-icon-size: 24px; width: 24px; height: 24px; }
-        h2 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.03em; }
+        .who > div { min-width: 0; }
+        h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.03em; }
         .sub, .muted, .kicker { color: var(--secondary-text-color); }
         .sub { margin: 2px 0 0; font-size: 0.86rem; }
         .muted { margin: 8px 0; font-size: 0.82rem; }
@@ -548,6 +889,7 @@ class EnvertechInverterCard extends HTMLElement {
         .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
         .pill.on { color: var(--success-color, #2f9e44); background: color-mix(in srgb, var(--success-color, #2f9e44) 14%, transparent); }
         .pill.off { color: var(--error-color, #c62828); background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); }
+        .pill.mix { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
         .stage, .charts, .chips, .pcards { display: grid; gap: 10px; }
         .tile, .stat, .control, .pcell { border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
         .tile { background: var(--tile); border-radius: 20px; padding: 14px; }
@@ -556,7 +898,8 @@ class EnvertechInverterCard extends HTMLElement {
         .src { align-items: center; gap: 8px; width: 100%; height: 100%; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; padding: 0; }
         .src ha-icon, .phead ha-icon { color: var(--c, var(--accent)); flex: none; }
         .src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-        .src-line { align-items: baseline; gap: 8px; }
+        .src-line { align-items: baseline; gap: 8px; min-width: 0; }
+        .src-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
         .src strong, .rows strong, .phead strong { margin-left: auto; font-variant-numeric: tabular-nums; }
         .track { display: block; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--c) 22%, transparent); }
         .fill { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); }
@@ -576,12 +919,12 @@ class EnvertechInverterCard extends HTMLElement {
         .gwrap svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 10px 14px color-mix(in srgb, var(--accent) 22%, transparent)); }
         .garc { fill: none; stroke-width: 12; stroke-linecap: round; }
         .needle { fill: var(--card-background-color); stroke: var(--primary-text-color); stroke-width: 2.5; }
-        .gnum { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 1.55rem; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; cursor: pointer; }
+        .gnum { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: clamp(1.05rem, 4.2cqi, 1.55rem); font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; cursor: pointer; }
         .scale { width: min(100%, 230px); justify-content: space-between; color: var(--secondary-text-color); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
         .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .stat { flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px; border-radius: 18px; background: var(--tile); color: inherit; font: inherit; cursor: pointer; text-align: left; }
         .stat span { color: var(--secondary-text-color); font-size: 0.72rem; }
-        .stat strong { font-size: 1.08rem; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+        .stat strong { max-width: 100%; overflow-wrap: anywhere; font-size: 1.08rem; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
         .ico { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
         .ico ha-icon { --mdc-icon-size: 16px; width: 16px; height: 16px; }
         .quiet { display: flex; align-items: stretch; }
@@ -592,6 +935,14 @@ class EnvertechInverterCard extends HTMLElement {
         .legend { gap: 10px; flex-wrap: wrap; margin: 0 0 6px; color: var(--secondary-text-color); font-size: 0.72rem; }
         .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
         .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
+        .plot-main { position: relative; }
+        .hair { position: absolute; top: 0; width: 1px; height: 132px; background: color-mix(in srgb, var(--primary-text-color) 55%, transparent); pointer-events: none; display: none; }
+        .tip { position: absolute; z-index: 6; pointer-events: none; min-width: 148px; max-width: 260px; padding: 8px 10px; border-radius: 12px; background: var(--card-background-color); color: var(--primary-text-color); box-shadow: 0 10px 28px color-mix(in srgb, #000 32%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 14%, transparent); font-size: 0.75rem; }
+        .tip[hidden] { display: none; }
+        .tip strong { display: block; margin-bottom: 4px; }
+        .tip span { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 1px 0; }
+        .tip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; flex: none; }
+        .tip b { font-variant-numeric: tabular-nums; }
         .yaxis { display: flex; flex-direction: column; justify-content: space-between; height: 132px; color: var(--secondary-text-color); font-size: 0.66rem; font-variant-numeric: tabular-nums; text-align: right; }
         .plot svg { width: 100%; height: 132px; display: block; }
         .axis { display: flex; justify-content: space-between; gap: 4px; margin-top: 3px; color: var(--secondary-text-color); font-size: 0.66rem; font-variant-numeric: tabular-nums; }
@@ -600,7 +951,7 @@ class EnvertechInverterCard extends HTMLElement {
         .today { position: relative; }
         .badge { position: absolute; top: 10px; right: 12px; background: var(--accent); color: #241a04; border-radius: 999px; padding: 3px 8px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
         .days { display: flex; align-items: flex-end; gap: 6px; height: 148px; }
-        .day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; font-size: 0.66rem; color: var(--secondary-text-color); text-align: center; }
+        .day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; font-size: 0.66rem; color: var(--secondary-text-color); text-align: center; cursor: default; }
         .day b { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
         .day i { display: block; width: 100%; max-width: 18px; border-radius: 99px; background: linear-gradient(180deg, #ffc14d, #f08c00); }
         .foldbar { align-items: center; justify-content: space-between; gap: 12px; }
@@ -624,6 +975,14 @@ class EnvertechInverterCard extends HTMLElement {
         label.pick { display: flex; flex-direction: column; gap: 4px; }
         select { width: 100%; padding: 8px 10px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--primary-text-color) 14%, transparent); background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-weight: 700; }
         .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; text-align: center; color: var(--secondary-text-color); }
+        @container (max-width: 520px) {
+          .chips { grid-template-columns: 1fr; }
+          .quiet { flex-direction: column; }
+          .quiet .stat { border-left: 0; border-top: 1px solid var(--line); padding: 8px 2px; }
+          .quiet .stat:first-child { border-top: 0; }
+          .control { flex-wrap: wrap; }
+          .control label { width: 100%; min-width: 0; margin-left: 0; }
+        }
         @container (min-width: 680px) {
           .stage { grid-template-columns: 1.4fr 0.8fr; }
           .charts { grid-template-columns: 1.15fr 0.85fr; }
@@ -632,13 +991,13 @@ class EnvertechInverterCard extends HTMLElement {
       </style>
       <ha-card>
         ${
-          device
-            ? `<div class="top"><div class="who"><span class="mark"><ha-icon icon="mdi:solar-power"></ha-icon></span><div><h2 data-slot="name"></h2><p class="sub" data-slot="sub"></p></div></div><button type="button" class="pill" data-entity=""><span class="pill-copy"><span class="kicker">${esc(t(hass, "inverter"))}</span><strong data-slot="online"></strong></span></button></div>
+          ready
+            ? `<div class="tip" data-slot="tip" hidden></div><div class="top"><div class="who"><span class="mark"><ha-icon icon="mdi:solar-power"></ha-icon></span><div><h2 data-slot="name"></h2><p class="sub" data-slot="sub"></p></div></div><button type="button" class="pill" data-entity=""><span class="pill-copy"><span class="kicker">${esc(t(hass, "inverter"))}</span><strong data-slot="online"></strong></span></button></div>
               <div class="rule"></div>
               <div class="stack">
-              ${this._deviceList().length > 1 ? `<label class="pick">${esc(t(hass, "pick"))}<select data-slot="device">${choices}</select></label>` : ""}
+              ${devices.length > 1 ? `<label class="pick">${esc(t(hass, "pick"))}<select data-slot="device">${choices}</select></label>` : ""}
               <div class="stage">
-                <div class="tile flow"><div class="inputs">${panelHtml}</div>${joins(panels.length)}<div class="hub"><ha-icon icon="mdi:sine-wave"></ha-icon></div><div class="arrow"></div><button type="button" class="sink" data-entity=""><ha-icon icon="mdi:home-lightning-bolt"></ha-icon><span><span class="kicker">${esc(t(hass, "output"))}</span><strong data-slot="sink"></strong></span></button></div>
+                <div class="tile flow"><div class="inputs">${sourceHtml}</div>${joins(sources.length)}<div class="hub"><ha-icon icon="mdi:sine-wave"></ha-icon></div><div class="arrow"></div><button type="button" class="sink" data-entity=""><ha-icon icon="mdi:home-lightning-bolt"></ha-icon><span><span class="kicker">${esc(t(hass, "output"))}</span><strong data-slot="sink"></strong></span></button></div>
                 <div class="tile gauge">
                   <span class="kicker gtitle">${esc(t(hass, "totalPower"))}</span>
                   <div class="gwrap"><svg viewBox="0 0 140 86" aria-hidden="true"><defs><linearGradient id="gauge-ink" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#e8590c"/><stop offset="46%" stop-color="#f6b21a"/><stop offset="100%" stop-color="#37b24d"/></linearGradient></defs><path class="garc" stroke="url(#gauge-ink)" d="M16,74 A54,54 0 0 1 124,74"/><circle class="needle" data-slot="needle" r="6" cx="16" cy="74"/></svg><strong class="gnum" data-entity="" data-slot="total"></strong></div>
@@ -662,13 +1021,16 @@ class EnvertechInverterCard extends HTMLElement {
                 <section class="tile"><h3><ha-icon icon="mdi:chart-bar"></ha-icon>${esc(t(hass, "days"))}</h3><div class="days" data-slot="days"></div></section>
               </div>
               ${panels.length ? `<div class="foldbar"><h3><ha-icon icon="mdi:solar-panel"></ha-icon>${esc(t(hass, "panels"))}</h3><button type="button" class="textbtn" data-slot="fold">${esc(t(hass, "collapse"))}</button></div><div class="pcards">${detailHtml}</div>` : ""}
-              <div class="control"><div class="who"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(t(hass, "control"))}</span></div><label><span class="kicker"><ha-icon icon="mdi:speedometer"></ha-icon>${esc(t(hass, "limit"))}</span><select data-slot="limit"></select></label></div>
+              ${overview ? "" : `<div class="control"><div class="who"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(t(hass, "control"))}</span></div><label><span class="kicker"><ha-icon icon="mdi:speedometer"></ha-icon>${esc(t(hass, "limit"))}</span><select data-slot="limit"></select></label></div>`}
               </div>`
             : `<div class="empty"><ha-icon icon="mdi:solar-power-variant-outline"></ha-icon><p>${esc(t(hass, "missing"))}</p></div>`
         }
       </ha-card>`;
     const root = this.shadowRoot;
-    root.querySelector("ha-card").addEventListener("click", (event) => {
+    const card = root.querySelector("ha-card");
+    card.addEventListener("pointermove", (event) => this._hover(event));
+    card.addEventListener("pointerleave", () => this._hideTip());
+    card.addEventListener("click", (event) => {
       const head = event.target.closest(".phead");
       if (head) {
         this._togglePanel(head.closest(".pcell"));
@@ -703,10 +1065,20 @@ class EnvertechInverterCard extends HTMLElement {
       picker.addEventListener("change", () => {
         this._picked = picker.value;
         this._openPanels = null;
+        this._spark = "";
+        this._sparkMeta = null;
+        this._today = "";
+        this._todayMeta = null;
+        this._days = [];
+        this._legend = "";
+        this._combinedPeak = null;
         this._signature = "";
         this._historyKey = "";
+        const blocked = this._historyLoading;
         this._render();
-        this._refreshHistory(true);
+        if (blocked) {
+          this._refreshHistory(true);
+        }
       });
     }
   }
@@ -719,32 +1091,68 @@ class EnvertechInverterCard extends HTMLElement {
     return node;
   }
 
-  _fill(device) {
-    if (!device) {
+  _setHtml(node, html) {
+    if (!node || node._html === html) {
+      return;
+    }
+    node._html = html;
+    node.innerHTML = html;
+  }
+
+  _fill(view) {
+    if (!view || (!view.overview && !view.device)) {
       return;
     }
     const hass = this._hass;
-    const map = device.map;
-    this._setText("name", device.name);
-    const power = num(hass.states[map.total_power]);
-    const shown = pretty(hass, map.total_power);
+    const overview = view.overview;
+    const device = view.device;
+    const devices = overview ? view.devices : [device];
+    const map = device ? device.map : {};
+    this._setText("name", overview ? t(hass, "overview") : device.name);
+    const power = overview ? this._sum(devices, "total_power") : num(hass.states[map.total_power]);
+    const powerEntity = overview ? firstEntity(devices, "total_power") : map.total_power;
+    const shown = overview ? formatLike(hass, powerEntity, power) : pretty(hass, map.total_power);
     this._setText("sub", power !== null && power > 1 ? `${shown} ${t(hass, "produced")}` : t(hass, "idle"));
     const total = this.shadowRoot.querySelector("[data-slot='total']");
     if (total) {
       total.textContent = shown;
-      total.dataset.entity = map.total_power || "";
+      total.dataset.entity = overview ? "" : map.total_power || "";
     }
-    const online = hass.states[map.online];
-    const isOn = Boolean(online && online.state === "on");
-    this._setText("online", isOn ? t(hass, "online") : t(hass, "offline"));
     const pill = this.shadowRoot.querySelector(".pill");
-    if (pill) {
-      pill.dataset.entity = map.online || "";
-      pill.classList.toggle("on", isOn);
-      pill.classList.toggle("off", !isOn);
+    if (overview) {
+      const onCount = devices.filter((item) => {
+        const state = hass.states[item.map.online];
+        return Boolean(state && state.state === "on");
+      }).length;
+      let label = t(hass, "offline");
+      let mode = "off";
+      if (devices.length && onCount === devices.length) {
+        label = t(hass, "online");
+        mode = "on";
+      } else if (onCount > 0) {
+        label = `${onCount}/${devices.length}`;
+        mode = "mix";
+      }
+      this._setText("online", label);
+      if (pill) {
+        pill.dataset.entity = "";
+        pill.classList.toggle("on", mode === "on");
+        pill.classList.toggle("off", mode === "off");
+        pill.classList.toggle("mix", mode === "mix");
+      }
+    } else {
+      const online = hass.states[map.online];
+      const isOn = Boolean(online && online.state === "on");
+      this._setText("online", isOn ? t(hass, "online") : t(hass, "offline"));
+      if (pill) {
+        pill.dataset.entity = map.online || "";
+        pill.classList.toggle("on", isOn);
+        pill.classList.toggle("off", !isOn);
+        pill.classList.toggle("mix", false);
+      }
     }
-    const cap = num(hass.states[map.max_power]);
-    const width = power === null ? 0 : Math.max(0, Math.min(100, (power / Math.max(cap || power || 1, 1)) * 100));
+    const cap = overview ? this._sum(devices, "max_power") : num(hass.states[map.max_power]);
+    const width = power === null || !cap ? 0 : Math.max(0, Math.min(100, (power / cap) * 100));
     const needle = this.shadowRoot.querySelector("[data-slot='needle']");
     if (needle) {
       const angle = Math.PI * (1 - width / 100);
@@ -754,11 +1162,17 @@ class EnvertechInverterCard extends HTMLElement {
     this._setText("sink", shown);
     const sinkButton = this.shadowRoot.querySelector(".sink");
     if (sinkButton) {
-      sinkButton.dataset.entity = map.total_power || "";
+      sinkButton.dataset.entity = overview ? "" : map.total_power || "";
     }
-    this._setText("gmax", pretty(hass, map.max_power));
-    const load = pretty(hass, map.power_percentage);
-    this._setText("util", load === "—" ? load : `${t(hass, "load")} ${load}`);
+    this._setText("gmax", overview ? formatLike(hass, firstEntity(devices, "max_power"), cap) : pretty(hass, map.max_power));
+    if (overview) {
+      const pct = power === null || !cap ? null : Math.max(0, Math.min(100, (power / cap) * 100));
+      const load = pct === null ? "—" : formatLike(hass, firstEntity(devices, "power_percentage"), pct);
+      this._setText("util", load === "—" ? load : `${t(hass, "load")} ${load}`);
+    } else {
+      const load = pretty(hass, map.power_percentage);
+      this._setText("util", load === "—" ? load : `${t(hass, "load")} ${load}`);
+    }
     const links = [
       ["today", "energy_daily"],
       ["earn", "earnings_today"],
@@ -768,69 +1182,105 @@ class EnvertechInverterCard extends HTMLElement {
       ["year", "energy_yearly"],
     ];
     for (const [slot, key] of links) {
-      const node = this._setText(slot, pretty(hass, map[key]));
+      let text;
+      let entity = "";
+      if (overview) {
+        let value = this._sum(devices, key);
+        if (key === "peak_power_daily") {
+          const current = this._sum(devices, "total_power");
+          if (Number.isFinite(this._combinedPeak)) {
+            value = this._combinedPeak;
+          }
+          if (Number.isFinite(current)) {
+            value = Number.isFinite(value) ? Math.max(value, current) : current;
+          }
+        }
+        text = formatLike(hass, firstEntity(devices, key) || powerEntity, value);
+      } else {
+        text = pretty(hass, map[key]);
+        entity = map[key] || "";
+      }
+      const node = this._setText(slot, text);
       if (node && node.parentElement) {
-        node.parentElement.dataset.entity = map[key] || "";
+        node.parentElement.dataset.entity = entity;
       }
     }
-    const badge = this._setText("todaybadge", pretty(hass, map.energy_daily));
-    if (badge) {
-      badge.dataset.entity = map.energy_daily || "";
-    }
-    const maxPanel = Math.max(
-      1,
-      ...device.panels.map((panel) => num(hass.states[panel.power]) || 0)
+    const badgeValue = overview ? this._sum(devices, "energy_daily") : null;
+    const badge = this._setText(
+      "todaybadge",
+      overview ? formatLike(hass, firstEntity(devices, "energy_daily"), badgeValue) : pretty(hass, map.energy_daily)
     );
-    device.panels.forEach((panel, index) => {
-      const state = hass.states[panel.power];
-      const label = `${t(hass, "input")} ${index + 1}`;
-      this._setText(`plabel-${index}`, label);
-      this._setText(`dlabel-${index}`, label);
-      this._setText(`power-${index}`, pretty(hass, panel.power));
-      this._setText(`dpower-${index}`, pretty(hass, panel.power));
-      const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
-      const value = num(state);
-      if (bar) {
-        bar.style.width = `${value ? Math.max(8, (value / maxPanel) * 100) : 0}%`;
-      }
-      const button = bar && bar.closest(".src");
-      if (button) {
-        button.dataset.entity = panel.power || "";
-      }
-      this._setText(`dc-${index}`, pretty(hass, panel.input_voltage));
-      this._setText(`grid-${index}`, pretty(hass, panel.grid_voltage));
-      this._setText(`freq-${index}`, pretty(hass, panel.frequency));
-      this._setText(`temp-${index}`, pretty(hass, panel.temperature));
-      this._setText(`nrg-${index}`, pretty(hass, panel.energy));
-      this._setText(`ppeak-${index}`, pretty(hass, panel.peak_power_daily));
-    });
+    if (badge) {
+      badge.dataset.entity = overview ? "" : map.energy_daily || "";
+    }
+    if (overview) {
+      const maxSource = Math.max(1, ...devices.map((item) => num(hass.states[item.map.total_power]) || 0));
+      devices.forEach((item, index) => {
+        this._setText(`plabel-${index}`, item.name);
+        this._setText(`power-${index}`, pretty(hass, item.map.total_power));
+        const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
+        const value = num(hass.states[item.map.total_power]);
+        if (bar) {
+          bar.style.width = `${value > 0 ? Math.max(8, (value / maxSource) * 100) : 0}%`;
+        }
+        const button = bar && bar.closest(".src");
+        if (button) {
+          button.dataset.entity = item.map.total_power || "";
+        }
+      });
+    } else {
+      const maxPanel = Math.max(1, ...device.panels.map((panel) => num(hass.states[panel.power]) || 0));
+      device.panels.forEach((panel, index) => {
+        const state = hass.states[panel.power];
+        const label = `${t(hass, "input")} ${index + 1}`;
+        this._setText(`plabel-${index}`, label);
+        this._setText(`dlabel-${index}`, label);
+        this._setText(`power-${index}`, pretty(hass, panel.power));
+        this._setText(`dpower-${index}`, pretty(hass, panel.power));
+        const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
+        const value = num(state);
+        if (bar) {
+          bar.style.width = `${value > 0 ? Math.max(8, (value / maxPanel) * 100) : 0}%`;
+        }
+        const button = bar && bar.closest(".src");
+        if (button) {
+          button.dataset.entity = panel.power || "";
+        }
+        this._setText(`dc-${index}`, pretty(hass, panel.input_voltage));
+        this._setText(`grid-${index}`, pretty(hass, panel.grid_voltage));
+        this._setText(`freq-${index}`, pretty(hass, panel.frequency));
+        this._setText(`temp-${index}`, pretty(hass, panel.temperature));
+        this._setText(`nrg-${index}`, pretty(hass, panel.energy));
+        this._setText(`ppeak-${index}`, pretty(hass, panel.peak_power_daily));
+      });
+    }
     const spark = this.shadowRoot.querySelector("[data-slot='spark']");
-    if (spark) {
-      spark.innerHTML = this._spark || `<p class="muted">${esc(t(hass, "noHistory"))}</p>`;
-    }
+    this._setHtml(spark, this._spark || `<p class="muted">${esc(t(hass, "noHistory"))}</p>`);
     const legend = this.shadowRoot.querySelector("[data-slot='legend']");
-    if (legend) {
-      legend.innerHTML = this._legend || "";
-    }
+    this._setHtml(legend, this._legend || "");
     const todayChart = this.shadowRoot.querySelector("[data-slot='todaychart']");
-    if (todayChart) {
-      todayChart.innerHTML = this._today || `<p class="muted">${esc(t(hass, "noHistory"))}</p>`;
-    }
+    this._setHtml(todayChart, this._today || `<p class="muted">${esc(t(hass, "noHistory"))}</p>`);
     const days = this.shadowRoot.querySelector("[data-slot='days']");
     if (days) {
       const rows = this._days || [];
-      if (!rows.length) {
-        days.innerHTML = `<p class="muted">${esc(t(hass, "noHistory"))}</p>`;
-      } else {
+      const lang = language(hass);
+      let daysHtml = `<p class="muted">${esc(t(hass, "noHistory"))}</p>`;
+      if (rows.length) {
         const max = Math.max(...rows.map((row) => row.value), 0.01);
-        days.innerHTML = rows
+        daysHtml = rows
           .map((row) => {
-            const height = Math.max(8, (row.value / max) * 96);
-            const shown = row.value >= 10 ? row.value.toFixed(0) : row.value.toFixed(1);
-            return `<div class="day"><b>${esc(shown)}</b><i style="height:${height}px"></i><span>${esc(row.label)}</span><span>${esc(row.date || "")}</span></div>`;
+            const height = Math.max(8, (Math.max(row.value, 0) / max) * 96);
+            const digits = Math.abs(row.value) >= 10 ? 0 : 1;
+            const shown = row.value.toLocaleString(lang, {
+              minimumFractionDigits: digits,
+              maximumFractionDigits: digits,
+            });
+            const tip = `${row.label} ${row.date || ""}`.trim();
+            return `<div class="day" data-tip="${esc(tip)}" data-value="${esc(`${shown} kWh`)}"><b>${esc(shown)}</b><i style="height:${height}px"></i><span>${esc(row.label)}</span><span>${esc(row.date || "")}</span></div>`;
           })
           .join("");
       }
+      this._setHtml(days, daysHtml);
     }
     const limit = this.shadowRoot.querySelector("[data-slot='limit']");
     if (limit && !this._selectLock && map.power_limit) {
@@ -847,8 +1297,9 @@ class EnvertechInverterCard extends HTMLElement {
       }
     }
     const picker = this.shadowRoot.querySelector("[data-slot='device']");
-    if (picker && picker.value !== device.id) {
-      picker.value = device.id;
+    const picked = overview ? "all" : device.id;
+    if (picker && picker.value !== picked) {
+      picker.value = picked;
     }
     this._syncFoldLabel();
     this._refreshHistory();
@@ -927,29 +1378,138 @@ class EnvertechInverterCard extends HTMLElement {
     if (!device || !device.map.power_limit || !option) {
       return;
     }
-    await this._hass.callService("select", "select_option", {
-      entity_id: device.map.power_limit,
-      option,
-    });
+    try {
+      await this._hass.callService("select", "select_option", {
+        entity_id: device.map.power_limit,
+        option,
+      });
+    } catch (err) {
+      this._signature = "";
+      this._render();
+    }
+  }
+
+  _hideTip() {
+    const tip = this.shadowRoot && this.shadowRoot.querySelector("[data-slot='tip']");
+    if (tip) {
+      tip.hidden = true;
+    }
+    if (this.shadowRoot) {
+      this.shadowRoot.querySelectorAll(".hair").forEach((hair) => {
+        hair.style.display = "none";
+      });
+    }
+  }
+
+  _showTip(event, html) {
+    const card = this.shadowRoot.querySelector("ha-card");
+    const tip = card && card.querySelector("[data-slot='tip']");
+    if (!tip) {
+      return;
+    }
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const cardRect = card.getBoundingClientRect();
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    let left = event.clientX - cardRect.left + 14;
+    let top = event.clientY - cardRect.top + 14;
+    if (left + width > cardRect.width - 8) {
+      left = event.clientX - cardRect.left - width - 14;
+    }
+    if (top + height > cardRect.height - 8) {
+      top = event.clientY - cardRect.top - height - 14;
+    }
+    tip.style.left = `${Math.max(8, left)}px`;
+    tip.style.top = `${Math.max(8, top)}px`;
+  }
+
+  _hover(event) {
+    const day = event.target.closest && event.target.closest(".day");
+    if (day && day.dataset.value) {
+      this.shadowRoot.querySelectorAll(".hair").forEach((hair) => {
+        hair.style.display = "none";
+      });
+      this._showTip(event, `<strong>${esc(day.dataset.tip || "")}</strong><span><b>${esc(day.dataset.value)}</b></span>`);
+      return;
+    }
+    const slot = event.target.closest && event.target.closest("[data-slot='spark'], [data-slot='todaychart']");
+    if (!slot) {
+      this._hideTip();
+      return;
+    }
+    const svg = slot.querySelector("svg");
+    const meta = slot.dataset.slot === "spark" ? this._sparkMeta : this._todayMeta;
+    if (!svg || !meta || !meta.series.length) {
+      this._hideTip();
+      return;
+    }
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) {
+      this._hideTip();
+      return;
+    }
+    const viewX = ((event.clientX - rect.left) / rect.width) * meta.width;
+    const span = meta.width - meta.pad * 2;
+    const ratio = Math.max(0, Math.min(1, (viewX - meta.pad) / (span || 1)));
+    const time = meta.minT + ratio * (meta.maxT - meta.minT || 0);
+    const lang = language(this._hass);
+    const rows = meta.series
+      .map((series) => {
+        const value = valueAt(series.points, time);
+        const label = series.name
+          ? `<i style="background:${series.color}"></i>${esc(series.name)}`
+          : esc(t(this._hass, "todayChart"));
+        return `<span>${label}<b>${esc(formatMeasure(value, meta.unit, lang))}</b></span>`;
+      })
+      .join("");
+    this._showTip(event, `<strong>${esc(clockLabel(time, lang))}</strong>${rows}`);
+    const hair = slot.querySelector(".hair");
+    if (hair && hair.parentElement) {
+      const host = hair.parentElement.getBoundingClientRect();
+      this.shadowRoot.querySelectorAll(".hair").forEach((node) => {
+        node.style.display = "none";
+      });
+      hair.style.display = "block";
+      hair.style.left = `${Math.max(0, event.clientX - host.left)}px`;
+    }
   }
 
   _refreshHistory(force) {
-    const device = this._selectedDevice();
-    if (!device || !this._hass || this._historyLoading) {
+    const view = this._view();
+    const overview = view.overview;
+    const devices = overview ? view.devices : view.device ? [view.device] : [];
+    if (!devices.length || !this._hass || this._historyLoading) {
+      if (this._historyLoading && force) {
+        this._historyPending = true;
+      }
       return;
     }
-    const panelIds = device.panels.map((panel) => panel.power).filter(Boolean).slice(0, 6);
-    const key = `${device.id}:${device.map.total_power || ""}:${panelIds.join(",")}:${device.map.energy_daily || ""}:${device.map.total_energy || ""}`;
+    const powerIds = overview
+      ? devices.map((item) => item.map.total_power).filter(Boolean)
+      : [view.device.map.total_power, ...view.device.panels.map((panel) => panel.power).filter(Boolean).slice(0, 6)].filter(Boolean);
+    const dailyIds = devices.map((item) => item.map.energy_daily).filter(Boolean);
+    const totalIds = devices.map((item) => item.map.total_energy).filter(Boolean);
+    const key = `${overview ? "all" : view.device.id}|${powerIds.join(",")}|${dailyIds.join(",")}|${totalIds.join(",")}`;
     if (!force && this._historyKey === key && Date.now() - (this._historyAt || 0) < 300000) {
       return;
     }
+    const previousKey = this._historyKey;
     this._historyLoading = true;
     this._historyKey = key;
+    if (previousKey && previousKey !== key) {
+      this._spark = "";
+      this._sparkMeta = null;
+      this._today = "";
+      this._todayMeta = null;
+      this._days = [];
+      this._legend = "";
+      this._combinedPeak = null;
+      this._signature = "";
+      this._render();
+    }
     const hass = this._hass;
-    const powerId = device.map.total_power;
-    const energyId = device.map.total_energy;
     const jobs = [];
-    const powerIds = [powerId, ...panelIds].filter(Boolean);
     if (powerIds.length) {
       const start = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       jobs.push(
@@ -959,45 +1519,88 @@ class EnvertechInverterCard extends HTMLElement {
             `history/period/${start}?filter_entity_id=${encodeURIComponent(powerIds.join(","))}&minimal_response`
           )
           .then((payload) => {
-            const lists = Array.isArray(payload) ? payload : [];
-            const series = powerIds.map((_, index) => ({
-              color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
-              wide: index === 0,
-              name: index === 0 ? t(hass, "total") : `${t(hass, "input")} ${index}`,
-              points: thin(pointsFromRows(lists[index] || []), 160),
-            }));
-            this._spark = multiChart(series, language(hass));
-            this._legend = series
-              .map(
-                (item) =>
-                  `<span><i style="background:${item.color}"></i>${esc(item.name)}</span>`
-              )
+            if (this._historyKey !== key) {
+              return;
+            }
+            const full = rowsForIds(payload, powerIds).map((rows) => sortedPoints(rows, true));
+            let series;
+            if (overview) {
+              const summed = holdSum(full);
+              this._combinedPeak = peakSince(summed, localMidnight());
+              const byPower = new Map(powerIds.map((id, index) => [id, full[index]]));
+              series = [
+                {
+                  color: "#f6b21a",
+                  wide: true,
+                  name: t(hass, "total"),
+                  points: thin(summed, 160),
+                },
+                ...devices.map((item, index) => ({
+                  color: PANEL_COLORS[index % PANEL_COLORS.length],
+                  wide: false,
+                  name: item.name || `${t(hass, "inverter")} ${index + 1}`,
+                  points: thin(byPower.get(item.map.total_power) || [], 160),
+                })),
+              ];
+            } else {
+              series = powerIds.map((_, index) => ({
+                color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
+                wide: index === 0,
+                name: index === 0 ? t(hass, "total") : `${t(hass, "input")} ${index}`,
+                points: thin(full[index], 160),
+              }));
+            }
+            const drawn = multiChart(series, language(hass));
+            this._spark = drawn.html;
+            this._sparkMeta = drawn.meta;
+            const visible = (drawn.meta && drawn.meta.series) || [];
+            this._legend = visible
+              .map((item) => `<span><i style="background:${item.color}"></i>${esc(item.name)}</span>`)
               .join("");
           })
           .catch(() => {
+            if (this._historyKey !== key) {
+              return;
+            }
             this._spark = "";
+            this._sparkMeta = null;
             this._legend = "";
+            this._combinedPeak = null;
           })
       );
     }
-    if (device.map.energy_daily) {
+    if (dailyIds.length) {
       const start = new Date();
       start.setHours(0, 0, 0, 0);
       jobs.push(
         hass
           .callApi(
             "GET",
-            `history/period/${start.toISOString()}?filter_entity_id=${encodeURIComponent(device.map.energy_daily)}&minimal_response`
+            `history/period/${start.toISOString()}?filter_entity_id=${encodeURIComponent(dailyIds.join(","))}&minimal_response`
           )
           .then((payload) => {
-            this._today = sparkline(thin(pointsFromHistory(payload), 180), language(hass));
+            if (this._historyKey !== key) {
+              return;
+            }
+            const midnight = start.getTime();
+            const full = rowsForIds(payload, dailyIds).map((rows) =>
+              sortedPoints(rows).filter((point) => point.t >= midnight)
+            );
+            const points = overview || dailyIds.length > 1 ? holdSum(full) : full[0] || [];
+            const drawn = sparkline(thin(points, 180), language(hass), t(hass, "todayChart"));
+            this._today = drawn.html;
+            this._todayMeta = drawn.meta;
           })
           .catch(() => {
+            if (this._historyKey !== key) {
+              return;
+            }
             this._today = "";
+            this._todayMeta = null;
           })
       );
     }
-    if (energyId) {
+    if (totalIds.length) {
       const start = new Date();
       start.setHours(0, 0, 0, 0);
       start.setDate(start.getDate() - 6);
@@ -1006,35 +1609,75 @@ class EnvertechInverterCard extends HTMLElement {
           .callWS({
             type: "recorder/statistics_during_period",
             start_time: start.toISOString(),
-            statistic_ids: [energyId],
+            statistic_ids: totalIds,
             period: "day",
             types: ["change"],
           })
           .then((payload) => {
-            const rows = (payload && payload[energyId]) || [];
+            if (this._historyKey !== key) {
+              return;
+            }
+            const buckets = new Map();
+            let any = false;
+            const table = payload && !Array.isArray(payload) ? payload : {};
+            for (const id of totalIds) {
+              const rows = table[id] || [];
+              for (const row of rows) {
+                if (!row) {
+                  continue;
+                }
+                const stamp = stampMs(row.start);
+                if (!Number.isFinite(stamp)) {
+                  continue;
+                }
+                any = true;
+                const when = new Date(stamp);
+                when.setHours(0, 0, 0, 0);
+                const day = when.getTime();
+                buckets.set(day, (buckets.get(day) || 0) + (Number(row.change) || 0));
+              }
+            }
+            if (!any) {
+              this._days = [];
+              return;
+            }
+            const origin = new Date();
+            origin.setHours(0, 0, 0, 0);
+            origin.setDate(origin.getDate() - 6);
             const lang = language(hass);
-            this._days = rows.map((row) => {
-              const when = new Date(row.start);
+            this._days = Array.from({ length: 7 }, (_, index) => {
+              const when = new Date(origin);
+              when.setDate(origin.getDate() + index);
               return {
                 label: when.toLocaleDateString(lang, { weekday: "short" }),
                 date: when.toLocaleDateString(lang, { day: "2-digit", month: "2-digit" }),
-                value: Number(row.change) || 0,
+                value: buckets.get(when.getTime()) || 0,
               };
             });
           })
           .catch(() => {
+            if (this._historyKey !== key) {
+              return;
+            }
             this._days = [];
           })
       );
     }
     Promise.all(jobs)
       .then(() => {
+        if (this._historyKey !== key) {
+          return;
+        }
         this._historyAt = Date.now();
         this._signature = "";
         this._render();
       })
       .finally(() => {
         this._historyLoading = false;
+        if (this._historyPending) {
+          this._historyPending = false;
+          this._refreshHistory(true);
+        }
       });
   }
 }
@@ -1079,20 +1722,27 @@ class EnvertechInverterCardEditor extends HTMLElement {
       return;
     }
     const devices = this._devices || [];
-    const selected = (this._config && this._config.device) || (devices[0] && devices[0].id) || "";
+    const multiple = devices.length > 1;
+    const configured = (this._config && this._config.device) || "";
+    const known = devices.some((device) => device.id === configured);
+    const selected = known ? configured : multiple ? "all" : (devices[0] && devices[0].id) || "";
     const signature = `${devices.map((device) => device.id).join(",")}|${selected}`;
     if (signature === this._signature && this.querySelector("select, p")) {
       return;
     }
     this._signature = signature;
-    this.innerHTML = `<div style="padding:16px;display:flex;flex-direction:column;gap:8px"><label>${esc(
-      t(this._hass, "pick")
-    )}</label><select>${devices
-      .map(
+    const options = [
+      multiple
+        ? `<option value="all"${selected === "all" ? " selected" : ""}>${esc(t(this._hass, "overview"))}</option>`
+        : "",
+      ...devices.map(
         (device) =>
           `<option value="${esc(device.id)}"${device.id === selected ? " selected" : ""}>${esc(device.name)}</option>`
-      )
-      .join("")}</select><p style="color:var(--secondary-text-color);margin:0">${esc(
+      ),
+    ].join("");
+    this.innerHTML = `<div style="padding:16px;display:flex;flex-direction:column;gap:8px"><label>${esc(
+      t(this._hass, "pick")
+    )}</label><select>${options}</select><p style="color:var(--secondary-text-color);margin:0">${esc(
       t(this._hass, "missing")
     )}</p></div>`;
     const note = this.querySelector("p");
@@ -1129,7 +1779,7 @@ if (!window.customCards.some((card) => card.type === "envertech-inverter-card"))
     type: "envertech-inverter-card",
     name: "Envertech Inverter",
     description:
-      "Live power, panels, earnings and the power limit for one Envertech inverter.",
+      "Live power, panels, earnings and the power limit for an Envertech inverter. Several inverters open on a combined overview.",
     preview: true,
     documentationURL: "https://github.com/JImmyB0nes/Envertech_local",
   });

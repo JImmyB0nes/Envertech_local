@@ -52,4 +52,4 @@ def test_register_card_serves_the_module_once() -> None:
     assert len(calls) == 1
     url = frontend.card_url(frontend.integration_version())
     assert url in hass.data[DATA_EXTRA_MODULE_URL].urls
-    assert url.endswith("envertech-inverter-card.js?v=1.5.2")
+    assert url.endswith("envertech-inverter-card.js?v=1.5.3")
