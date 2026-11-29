@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.18] - 2026-11-29
+
+### Fixed
+
+- A padded data response no longer invents inputs. The gateway answers a data
+  request with the module blocks it has, padded out to the requested count, and
+  a second reader on the same port makes it answer twice over. Either way the
+  surplus blocks carry a serial of `00000000`. The parser used to read the panel
+  count from the frame length alone, so one 438-byte frame became thirteen
+  inputs: phantom entities landed in the registry, the card showed thirteen
+  tiles, and the totals summed the unreadable energy of blocks that do not
+  exist. On 29.11. that produced a single jump of 192.872 kWh on a day that
+  produced 4.27 kWh. Blocks with an empty serial are now dropped when the frame
+  carries a real module alongside them, and the totals are summed over the
+  blocks that were actually read. A frame that carries no serial at all is
+  passed through unchanged, so a quiet inverter still reports what it has.
+
 ## [1.5.17] - 2026-11-29
 
 ### Fixed

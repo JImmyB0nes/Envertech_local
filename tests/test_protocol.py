@@ -132,6 +132,34 @@ def test_parse_reads_all_panel_values_and_totals() -> None:
     assert data["firmware_version"] == "12/56"
 
 
+def test_zero_serial_block_is_not_a_panel() -> None:
+    """An all-zero module block is padding, not a connected input.
+
+    The gateway pads a data response beyond the real input count, and two
+    readers on one port concatenate their replies. Either way the surplus
+    blocks carry a serial of ``00000000``. Treating them as panels registers
+    phantom inputs and sums their garbage energy into the totals, which is
+    what turned a single frame into a 192.872 kWh jump on 29.11.
+    """
+    raw = _frame(6)
+    for i in range(4, 6):
+        base = 20 + i * 32
+        raw[base : base + 32] = [0] * 32
+    raw[-2] = protocol.check_cs(raw[:-2])
+
+    data, panels, _ = protocol.parse_inverter_response(raw)
+
+    assert "3_mi_sn" in data
+    assert "4_mi_sn" not in data
+    assert "5_mi_sn" not in data
+    # only the real blocks reach panel_indices(), so no phantom entity is added
+    assert panels == 4
+    assert data["total_energy"] == round(
+        sum(data[f"{i}_energy"] for i in range(4)), 2
+    )
+    assert data["total_power"] == round(sum(data[f"{i}_power"] for i in range(4)), 2)
+
+
 def test_parse_handles_ack_short_and_unknown_frames() -> None:
     assert protocol.parse_inverter_response([0x68, 0]) == ({}, None, None)
     assert protocol.parse_inverter_response([]) == ({}, None, None)

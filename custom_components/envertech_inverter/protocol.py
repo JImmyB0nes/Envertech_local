@@ -265,6 +265,7 @@ def parse_inverter_response(
 
     if control_code == CONTROL_DATA_RESPONSE:
         number_of_panels = (len(raw) - 22) // 32
+        blocks: list[tuple[int, dict[str, object]]] = []
         for i in range(number_of_panels):
             base = 20 + i * 32
             offset = {
@@ -277,16 +278,34 @@ def parse_inverter_response(
                 "frequency": base + 18,
             }
             parsed = parse_module_data(raw, offset)
-            if not parsed:
-                continue
+            if parsed:
+                blocks.append((i, parsed))
+
+        # A module block whose serial is empty is not a connected panel. The
+        # gateway pads a response beyond the real input count, and two readers
+        # on one port make it answer twice over, so the surplus blocks carry an
+        # all-zero serial. Publishing those registers phantom inputs and sums
+        # their unreadable energy into the totals, which is what turned a single
+        # frame into a 192.872 kWh jump. A frame that carries no serial at all
+        # is kept as it is, because then there is nothing to compare against.
+        if any(parsed.get("mi_sn") != "0" * 8 for _, parsed in blocks):
+            blocks = [
+                (i, parsed) for i, parsed in blocks if parsed.get("mi_sn") != "0" * 8
+            ]
+
+        number_of_panels = len(blocks)
+        for index, parsed in blocks:
             for key, value in parsed.items():
-                data[f"{i}_{key}"] = (
+                data[f"{index}_{key}"] = (
                     round(value, 2) if isinstance(value, (int, float)) else value
                 )
 
-        for key in ("power", "energy"):
-            total = sum(data.get(f"{i}_{key}", 0) for i in range(number_of_panels))
-            data[f"total_{key}"] = round(total, 2)
+        if blocks:
+            for key in ("power", "energy"):
+                total = sum(
+                    data.get(f"{index}_{key}", 0) for index, _ in blocks
+                )
+                data[f"total_{key}"] = round(total, 2)
 
         data["firmware_version"] = f"{raw[10]}/{raw[12]}"
 
