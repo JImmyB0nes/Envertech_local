@@ -22,7 +22,7 @@
     "error": {
       "cannot_connect": "Nie można połączyć się z wybranym falownikiem",
       "invalid_ip": "Nieprawidłowy adres IPv4",
-      "invalid_serial": "Numer seryjny nie może być pusty"
+      "invalid_serial": "Numer seryjny musi mieć 8 znaków szesnastkowych"
     },
     "abort": {
       "already_configured": "Ten falownik jest już skonfigurowany"

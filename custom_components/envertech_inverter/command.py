@@ -19,7 +19,7 @@ import logging
 from collections.abc import Callable
 from typing import Awaitable
 
-from .protocol import encode_tx
+from .protocol import encode_tx, frame_checksum_ok
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,6 +127,8 @@ async def exchange(
                 buffer += chunk
                 frames, buffer = split_frames(buffer)
                 for frame in frames:
+                    if not frame_checksum_ok(frame):
+                        continue
                     code = _control_code(frame)
                     if code == expected_code:
                         return frame

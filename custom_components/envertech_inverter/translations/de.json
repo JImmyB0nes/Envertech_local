@@ -22,7 +22,7 @@
     "error": {
       "cannot_connect": "Verbindung zum gewählten Wechselrichter fehlgeschlagen",
       "invalid_ip": "Keine gültige IPv4-Adresse",
-      "invalid_serial": "Seriennummer darf nicht leer sein"
+      "invalid_serial": "Die Seriennummer muss aus 8 Hex-Zeichen bestehen"
     },
     "abort": {
       "already_configured": "Dieser Wechselrichter ist bereits eingerichtet"

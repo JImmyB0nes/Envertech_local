@@ -11,6 +11,7 @@ from homeassistant.components import network
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, CONF_UNIQUE_ID
 from homeassistant.data_entry_flow import FlowResult
 
+from .command import exchange
 from .const import (
     CONF_POLL_INTERVAL,
     CONF_PRICE_PER_KWH,
@@ -23,6 +24,11 @@ from .const import (
     DOMAIN,
 )
 from .discovery import discover_devices
+from .protocol import (
+    CONTROL_ACK,
+    CONTROL_DATA_RESPONSE,
+    build_inverter_status_request,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -102,6 +108,51 @@ def _validate_ip(value: str) -> str:
         return str(ipaddress.IPv4Address(value.strip()))
     except (ipaddress.AddressValueError, ValueError) as exc:
         raise vol.Invalid("Not a valid IPv4 address") from exc
+
+
+def _normalize_serial(value: object) -> str | None:
+    """8 hex characters, or ``None``.
+
+    The wire id is exactly those 8 characters. Anything else makes every
+    command frame empty, so the stream never receives data.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) != 8:
+        return None
+    try:
+        bytes.fromhex(text)
+    except ValueError:
+        return None
+    return text.upper()
+
+
+async def probe_inverter(ip: str, port: int, serial: str) -> bool:
+    """True when a fresh status read is answered.
+
+    One short try. On a new socket the status opcode is a read and does not
+    change the power limit.
+    """
+    request = build_inverter_status_request(serial)
+    if not request:
+        return False
+    try:
+        frame = await exchange(
+            ip,
+            port,
+            request,
+            CONTROL_ACK,
+            skip_codes=(CONTROL_DATA_RESPONSE,),
+            connect_timeout=3.0,
+            response_timeout=3.0,
+            retries=1,
+            retry_delay=0.0,
+        )
+    except Exception:
+        _LOGGER.debug("Inverter probe failed for %s:%s", ip, port, exc_info=True)
+        return False
+    return frame is not None
 
 
 PORT_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
@@ -193,9 +244,10 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if selected_ip == MANUAL_ENTRY:
                 return await self.async_step_manual()
 
-            sn = ip_to_sn.get(selected_ip)
+            raw_sn = ip_to_sn.get(selected_ip)
+            sn = _normalize_serial(raw_sn)
             if not sn:
-                errors["base"] = "cannot_connect"
+                errors["base"] = "invalid_serial" if raw_sn else "cannot_connect"
             else:
                 await self.async_set_unique_id(sn)
                 self._abort_if_unique_id_configured()
@@ -231,14 +283,18 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            sn = user_input[CONF_UNIQUE_ID].strip()
+            sn = _normalize_serial(user_input[CONF_UNIQUE_ID])
             try:
                 ip_address = _validate_ip(user_input[CONF_IP_ADDRESS])
             except vol.Invalid:
                 errors[CONF_IP_ADDRESS] = "invalid_ip"
             else:
-                if not sn:
+                if sn is None:
                     errors[CONF_UNIQUE_ID] = "invalid_serial"
+                elif not await probe_inverter(
+                    ip_address, int(user_input[CONF_PORT]), sn
+                ):
+                    errors["base"] = "cannot_connect"
                 else:
                     await self.async_set_unique_id(sn)
                     self._abort_if_unique_id_configured()

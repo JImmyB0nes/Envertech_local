@@ -469,10 +469,24 @@ function localMidnight() {
   return start.getTime();
 }
 
+function freshPeak(stored, storedAt, midnight) {
+  if (!Number.isFinite(stored) || !Number.isFinite(storedAt) || !Number.isFinite(midnight)) {
+    return null;
+  }
+  if (storedAt < midnight) {
+    return null;
+  }
+  return { value: stored, at: storedAt };
+}
+
 function livePanels(panels, isLive) {
   const list = Array.isArray(panels) ? panels : [];
-  const live = list.filter((panel, index) => isLive(panel, index));
-  return live.length ? live : list;
+  const tagged = list.map((panel, index) => {
+    const base = panel && typeof panel === "object" ? panel : {};
+    return Object.assign({}, base, { hardwareIndex: index });
+  });
+  const live = tagged.filter((panel) => isLive(panel, panel.hardwareIndex));
+  return live.length ? live : tagged;
 }
 
 function rowMate(index, count) {
@@ -912,6 +926,7 @@ class EnvertechInverterCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._armClock();
     this._ensureDevices();
     this._render();
   }
@@ -924,6 +939,7 @@ class EnvertechInverterCard extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
     }
+    this._armClock();
     if (this._hass) {
       this._render();
     }
@@ -938,6 +954,36 @@ class EnvertechInverterCard extends HTMLElement {
       this._widthWatch.disconnect();
       this._widthWatch = null;
     }
+  }
+
+  _armClock() {
+    if (this._timer) {
+      return;
+    }
+    this._clockDay = new Date().toDateString();
+    this._timer = setInterval(() => this._onClock(), 30000);
+  }
+
+  _onClock() {
+    if (!this._hass || !this.shadowRoot) {
+      return;
+    }
+    const day = new Date().toDateString();
+    if (day !== this._clockDay) {
+      this._clockDay = day;
+      this._historyAt = 0;
+      this._signature = "";
+    }
+    this._render();
+  }
+
+  _storedPeak() {
+    const peak = freshPeak(
+      Number.isFinite(this._combinedPeak) ? this._combinedPeak : null,
+      Number.isFinite(this._combinedPeakAt) ? this._combinedPeakAt : null,
+      localMidnight()
+    );
+    return peak || { value: null, at: null };
   }
 
   _deviceList() {
@@ -1194,7 +1240,8 @@ class EnvertechInverterCard extends HTMLElement {
     const sources = overview ? devices : panels;
     const sourceHtml = sources
       .map((source, index) => {
-        const color = PANEL_COLORS[index % PANEL_COLORS.length];
+        const hw = Number.isInteger(source.hardwareIndex) ? source.hardwareIndex : index;
+        const color = PANEL_COLORS[hw % PANEL_COLORS.length];
         const entity = overview ? source.map.total_power || "" : source.power || "";
         const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
         const jump = overview ? ` data-device="${esc(source.id)}"` : "";
@@ -1206,9 +1253,10 @@ class EnvertechInverterCard extends HTMLElement {
       .join("");
     const detailHtml = panels
       .map((panel, index) => {
-        const color = PANEL_COLORS[index % PANEL_COLORS.length];
-        const open = this._panelOpen(index);
-        return `<article class="pcell${open ? " open" : ""}" data-panel="${index}" style="--c:${color}"><button type="button" class="phead" aria-expanded="${open ? "true" : "false"}"><ha-icon icon="mdi:solar-panel"></ha-icon><span data-slot="dlabel-${index}"></span><strong data-slot="dpower-${index}"></strong><i class="chev" aria-hidden="true"></i></button><div class="drawer"><div class="rows">${panelRows(panel, index, hass)}</div></div></article>`;
+        const hw = Number.isInteger(panel.hardwareIndex) ? panel.hardwareIndex : index;
+        const color = PANEL_COLORS[hw % PANEL_COLORS.length];
+        const open = this._panelOpen(hw);
+        return `<article class="pcell${open ? " open" : ""}" data-panel="${index}" data-hw="${hw}" style="--c:${color}"><button type="button" class="phead" aria-expanded="${open ? "true" : "false"}"><ha-icon icon="mdi:solar-panel"></ha-icon><span data-slot="dlabel-${index}"></span><strong data-slot="dpower-${index}"></strong><i class="chev" aria-hidden="true"></i></button><div class="drawer"><div class="rows">${panelRows(panel, index, hass)}</div></div></article>`;
       })
       .join("");
     const choices = [
@@ -1493,17 +1541,13 @@ class EnvertechInverterCard extends HTMLElement {
     const lang = language(hass);
     const now = new Date();
     const live = overview ? this._sum(devices, "total_power") : num(hass.states[map.total_power]);
-    const stored = Number.isFinite(this._combinedPeak) ? this._combinedPeak : null;
+    const todayPeak = this._storedPeak();
+    const stored = todayPeak.value;
     const peak = overview
       ? (Number.isFinite(live) ? (stored === null ? live : Math.max(stored, live)) : stored)
       : num(hass.states[map.peak_power_daily]);
     const peakShare = peak === null || !cap ? null : (peak / cap) * 100;
-    const peakAt = peakMoment(
-      peak,
-      stored,
-      Number.isFinite(this._combinedPeakAt) ? this._combinedPeakAt : null,
-      live
-    );
+    const peakAt = peakMoment(peak, stored, todayPeak.at, live);
     if (peak === null) {
       this._quietSub("peaksub", "");
     } else {
@@ -1594,8 +1638,9 @@ class EnvertechInverterCard extends HTMLElement {
         pill.classList.toggle("mix", false);
       }
     }
-    const cap = overview ? ratedWatts(devices, hass) : num(hass.states[map.max_power]);
-    const width = power === null || !cap ? 0 : Math.max(0, Math.min(100, (power / cap) * 100));
+    const gaugeCap = overview ? ratedWatts(devices, hass) : num(hass.states[map.max_power]);
+    const ratedCap = overview || !device ? gaugeCap : inverterWatts(device.serial, firmwareOf(hass, device));
+    const width = power === null || !gaugeCap ? 0 : Math.max(0, Math.min(100, (power / gaugeCap) * 100));
     const needle = this.shadowRoot.querySelector("[data-slot='needle']");
     if (needle) {
       const angle = Math.PI * (1 - width / 100);
@@ -1609,10 +1654,10 @@ class EnvertechInverterCard extends HTMLElement {
     }
     this._setText(
       "gmax",
-      overview ? formatLike(hass, firstEntity(devices, "total_power"), cap) : pretty(hass, map.max_power)
+      overview ? formatLike(hass, firstEntity(devices, "total_power"), gaugeCap) : pretty(hass, map.max_power)
     );
     if (overview) {
-      const pct = power === null || !cap ? null : Math.max(0, Math.min(100, (power / cap) * 100));
+      const pct = power === null || !gaugeCap ? null : Math.max(0, Math.min(100, (power / gaugeCap) * 100));
       const load = pct === null ? "—" : formatLike(hass, firstEntity(devices, "power_percentage"), pct);
       this._setText("util", load === "—" ? load : `${t(hass, "load")} ${load}`);
     } else {
@@ -1634,8 +1679,9 @@ class EnvertechInverterCard extends HTMLElement {
         let value = this._sum(devices, key);
         if (key === "peak_power_daily") {
           const current = this._sum(devices, "total_power");
-          if (Number.isFinite(this._combinedPeak)) {
-            value = this._combinedPeak;
+          const storedPeak = this._storedPeak().value;
+          if (Number.isFinite(storedPeak)) {
+            value = storedPeak;
           }
           if (Number.isFinite(current)) {
             value = Number.isFinite(value) ? Math.max(value, current) : current;
@@ -1651,7 +1697,7 @@ class EnvertechInverterCard extends HTMLElement {
         node.parentElement.dataset.entity = entity;
       }
     }
-    this._fillQuiet(hass, overview, devices, map, cap);
+    this._fillQuiet(hass, overview, devices, map, ratedCap);
     const badgeValue = overview ? this._sum(devices, "energy_daily") : null;
     const badge = this._setText(
       "todaybadge",
@@ -1691,7 +1737,8 @@ class EnvertechInverterCard extends HTMLElement {
     } else {
       this._shownPanels(device).forEach((panel, index) => {
         const state = hass.states[panel.power];
-        const label = this._inputName(device, index);
+        const hw = Number.isInteger(panel.hardwareIndex) ? panel.hardwareIndex : index;
+        const label = this._inputName(device, hw);
         this._setText(`plabel-${index}`, label);
         this._setText(`dlabel-${index}`, label);
         this._setText(`power-${index}`, pretty(hass, panel.power));
@@ -1777,7 +1824,9 @@ class EnvertechInverterCard extends HTMLElement {
       return;
     }
     this._openPanels = new Set(
-      [...this.shadowRoot.querySelectorAll(".pcell.open")].map((article) => Number(article.dataset.panel))
+      [...this.shadowRoot.querySelectorAll(".pcell.open")].map((article) =>
+        Number(article.dataset.hw ?? article.dataset.panel)
+      )
     );
   }
 
@@ -1816,14 +1865,16 @@ class EnvertechInverterCard extends HTMLElement {
         return;
       }
       const mate = rowMate(Number(article.dataset.panel), articles.length);
-      if (mate === null || this._openPanels.has(mate)) {
+      const node = mate === null ? null : this.shadowRoot.querySelector(`.pcell[data-panel="${mate}"]`);
+      if (!node) {
         return;
       }
-      this._openPanels.add(mate);
-      const node = this.shadowRoot.querySelector(`.pcell[data-panel="${mate}"]`);
-      if (node) {
-        this._applyPanel(node, true);
+      const mateHw = Number(node.dataset.hw ?? mate);
+      if (this._openPanels.has(mateHw)) {
+        return;
       }
+      this._openPanels.add(mateHw);
+      this._applyPanel(node, true);
       changed = true;
     });
     if (changed) {
@@ -1837,12 +1888,17 @@ class EnvertechInverterCard extends HTMLElement {
       return;
     }
     const index = Number(article.dataset.panel);
+    const hw = Number(article.dataset.hw ?? index);
     this._capturePanels();
-    const open = !this._openPanels.has(index);
+    const open = !this._openPanels.has(hw);
     const count = this.shadowRoot.querySelectorAll(".pcell").length;
     const mate = this._columnCount() >= 2 ? rowMate(index, count) : null;
-    [index, mate].forEach((item) => {
-      if (item === null) {
+    const mateNode = mate === null ? null : this.shadowRoot.querySelector(`.pcell[data-panel="${mate}"]`);
+    [
+      [article, hw],
+      [mateNode, mateNode ? Number(mateNode.dataset.hw ?? mate) : null],
+    ].forEach(([node, item]) => {
+      if (!node || item === null) {
         return;
       }
       if (open) {
@@ -1850,7 +1906,6 @@ class EnvertechInverterCard extends HTMLElement {
       } else {
         this._openPanels.delete(item);
       }
-      const node = item === index ? article : this.shadowRoot.querySelector(`.pcell[data-panel="${item}"]`);
       this._applyPanel(node, open);
     });
     this._syncFoldLabel();
@@ -1861,9 +1916,9 @@ class EnvertechInverterCard extends HTMLElement {
     const articles = [...this.shadowRoot.querySelectorAll(".pcell")];
     this._openPanels = new Set();
     articles.forEach((article) => {
-      const index = Number(article.dataset.panel);
+      const hw = Number(article.dataset.hw ?? article.dataset.panel);
       if (open) {
-        this._openPanels.add(index);
+        this._openPanels.add(hw);
       }
       this._applyPanel(article, open);
     });
@@ -1998,9 +2053,12 @@ class EnvertechInverterCard extends HTMLElement {
       }
       return;
     }
+    const shownPanels = overview
+      ? []
+      : this._shownPanels(view.device).filter((panel) => panel.power).slice(0, 6);
     const powerIds = overview
       ? devices.map((item) => item.map.total_power).filter(Boolean)
-      : [view.device.map.total_power, ...this._shownPanels(view.device).map((panel) => panel.power).filter(Boolean).slice(0, 6)].filter(Boolean);
+      : [view.device.map.total_power, ...shownPanels.map((panel) => panel.power)].filter(Boolean);
     const dailyIds = devices.map((item) => item.map.energy_daily).filter(Boolean);
     const totalIds = devices.map((item) => item.map.total_energy).filter(Boolean);
     const key = `${overview ? "all" : view.device.id}|${powerIds.join(",")}|${dailyIds.join(",")}|${totalIds.join(",")}`;
@@ -2063,13 +2121,17 @@ class EnvertechInverterCard extends HTMLElement {
               const peakPoint = peakSince(full[0] || [], localMidnight());
               this._combinedPeak = peakPoint ? peakPoint.v : null;
               this._combinedPeakAt = peakPoint ? peakPoint.t : null;
-              series = powerIds.map((_, index) => ({
-                color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
-                wide: index === 0,
-                name: index === 0 ? t(hass, "total") : this._inputName(view.device, index - 1),
-                panelIndex: index === 0 ? undefined : index - 1,
-                points: thin(full[index], 160),
-              }));
+              series = powerIds.map((_, index) => {
+                const panel = shownPanels[index - 1];
+                const hw = panel && Number.isInteger(panel.hardwareIndex) ? panel.hardwareIndex : index - 1;
+                return {
+                  color: index === 0 ? "#f6b21a" : PANEL_COLORS[hw % PANEL_COLORS.length],
+                  wide: index === 0,
+                  name: index === 0 ? t(hass, "total") : this._inputName(view.device, hw),
+                  panelIndex: index === 0 ? undefined : hw,
+                  points: thin(full[index], 160),
+                };
+              });
             }
             const drawn = multiChart(series, language(hass));
             this._spark = drawn.html;

@@ -311,7 +311,7 @@ def test_manual_step_rejects_invalid_ip(monkeypatch: pytest.MonkeyPatch) -> None
     module, _ = _load_config_flow(monkeypatch, [])
     result = asyncio.run(
         _new_flow(module).async_step_manual(
-            {"ip_address": "not-an-ip", "unique_id": "ABC", "port": 14889}
+            {"ip_address": "not-an-ip", "unique_id": "AB12CD34", "port": 14889}
         )
     )
     assert result["type"] == "form"
@@ -319,16 +319,50 @@ def test_manual_step_rejects_invalid_ip(monkeypatch: pytest.MonkeyPatch) -> None
     _assert_serialisable(result)
 
 
-def test_manual_step_creates_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_manual_step_rejects_a_short_serial(monkeypatch: pytest.MonkeyPatch) -> None:
     module, _ = _load_config_flow(monkeypatch, [])
     result = asyncio.run(
         _new_flow(module).async_step_manual(
-            {"ip_address": " 192.168.1.7 ", "unique_id": " ABC ", "port": 14889}
+            {"ip_address": "192.168.1.7", "unique_id": " ABC ", "port": 14889}
+        )
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"unique_id": "invalid_serial"}
+
+
+def test_manual_step_reports_when_the_inverter_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module, _ = _load_config_flow(monkeypatch, [])
+
+    async def _silent(*_args: object, **_kwargs: object) -> bool:
+        return False
+
+    monkeypatch.setattr(module, "probe_inverter", _silent)
+    result = asyncio.run(
+        _new_flow(module).async_step_manual(
+            {"ip_address": "192.168.1.7", "unique_id": "ab12cd34", "port": 14889}
+        )
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+def test_manual_step_creates_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, _ = _load_config_flow(monkeypatch, [])
+
+    async def _answers(*_args: object, **_kwargs: object) -> bool:
+        return True
+
+    monkeypatch.setattr(module, "probe_inverter", _answers)
+    result = asyncio.run(
+        _new_flow(module).async_step_manual(
+            {"ip_address": " 192.168.1.7 ", "unique_id": " ab12cd34 ", "port": 14889}
         )
     )
     assert result["type"] == "create_entry"
     assert result["data"] == {
         "ip_address": "192.168.1.7",
-        "unique_id": "ABC",
+        "unique_id": "AB12CD34",
         "port": 14889,
     }

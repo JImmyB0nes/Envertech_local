@@ -22,7 +22,7 @@
     "error": {
       "cannot_connect": "Could not connect to the selected inverter",
       "invalid_ip": "Not a valid IPv4 address",
-      "invalid_serial": "Serial number must not be empty"
+      "invalid_serial": "Serial number must be 8 hex characters"
     },
     "abort": {
       "already_configured": "This inverter is already configured"

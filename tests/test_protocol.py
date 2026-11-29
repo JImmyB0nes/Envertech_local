@@ -47,7 +47,11 @@ def _frame(panels: int, control_code: int = 4177) -> list[int]:
         block[16:18] = [(i * 7 + 200) >> 8 & 0xFF, (i * 7 + 200) & 0xFF]
         block[18:20] = [0, 50]
         raw += block
-    raw += [0, 0]
+    raw += [0, protocol.END_BYTE]
+    total = len(raw)
+    raw[1] = (total >> 8) & 0xFF
+    raw[2] = total & 0xFF
+    raw[-2] = protocol.check_cs(raw[:-2])
     return raw
 
 
@@ -77,17 +81,16 @@ def test_tx_encoding_is_uppercase_ascii_hex() -> None:
 
 
 def test_three_glued_live_frames_are_not_thirteen_panels() -> None:
-    """Three 4-panel frames in one buffer are 13 panels if parsed as one frame.
+    """Three frames stuck together fail the checksum, so they are not one frame.
 
-    That is how an inverter ended up with Eingang 1–13. Each frame on its own
-    still describes four panels.
+    Parsing that buffer as a single frame used to invent 13 panels. Each frame
+    on its own still describes four panels.
     """
     command = load("command")
     one = protocol.build_inverter_command(SN, 4177, payload=bytes(138))
     assert len(one) == 150
     glued = one + one + one
-    _data, naive_count, _code = protocol.parse_inverter_response(list(glued))
-    assert naive_count == 13
+    assert protocol.parse_inverter_response(list(glued)) == ({}, None, None)
     frames, rest = command.split_frames(glued)
     assert rest == b""
     assert len(frames) == 3
@@ -181,10 +184,13 @@ def test_ack_code_maps_600_w_differently_per_firmware() -> None:
     assert protocol.parse_power_control_ack(raw, "127/125", "30852268") is None
 
 
-def test_header_only_frame_has_no_panels_and_no_crash() -> None:
-    """A frame shorter than one module block must not raise or invent panels."""
+def test_truncated_frame_is_ignored() -> None:
+    """A cut-off frame fails the checksum and must not publish a zero total."""
     raw = _frame(1)[: 20 + 32]
-    data, panels, _ = protocol.parse_inverter_response(raw)
-    assert panels == 0
-    assert data["total_power"] == 0
-    assert data["total_energy"] == 0
+    assert protocol.parse_inverter_response(raw) == ({}, None, None)
+
+
+def test_bad_checksum_is_ignored() -> None:
+    raw = _frame(1)
+    raw[-2] ^= 0xFF
+    assert protocol.parse_inverter_response(raw) == ({}, None, None)

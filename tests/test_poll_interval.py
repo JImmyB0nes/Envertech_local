@@ -15,6 +15,9 @@ def _fake_entry(options: dict):
             self.created_tasks: list = []
 
         def async_create_background_task(self, hass, coro, name):
+            close = getattr(coro, "close", None)
+            if close is not None:
+                close()
             task = _FakeTask()
             self.created_tasks.append(task)
             return task
@@ -63,3 +66,15 @@ def test_set_poll_interval_restarts_stream() -> None:
     assert len(entry.created_tasks) == 2
     assert entry.created_tasks[-1] is not first_task
     assert entry.created_tasks[-1].done() is False
+
+
+def test_set_poll_interval_keeps_the_socket_when_unchanged() -> None:
+    coord = _make_coordinator()
+    entry = _fake_entry({"poll_interval": 5})
+    coord.async_start(entry)
+    first_task = entry.created_tasks[-1]
+
+    coord.async_set_poll_interval(5)
+    assert coord.poll_interval == 5
+    assert first_task.cancelled is False
+    assert entry.created_tasks == [first_task]
