@@ -154,8 +154,26 @@ def test_overview_row_shows_each_power_limit() -> None:
     """The combined view labels every inverter with the limit that is set."""
     text = CARD.read_text(encoding="utf-8")
     assert 'data-slot="pcap-${index}"' in text
+    assert 'data-slot="pmodel-${index}"' in text
     assert "item.map.power_limit" in text
     assert "cap.hidden = text === \"—\"" in text
+    assert "inverterModel(item.serial, firmwareOf(hass, item), item.model)" in text
+    node = shutil.which("node")
+    if not node:
+        return
+    head = text[: text.index("class EnvertechInverterCard")]
+    script = (
+        f"{head}\n"
+        "console.log(["
+        "inverterModel('30719248', '164/125', 'Microinverter'),"
+        "inverterModel('30852268', '127/125', ''),"
+        "inverterModel('', '127/125', 'Microinverter'),"
+        "inverterModel('', '', 'Microinverter'),"
+        "inverterModel('41234567', '', ''),"
+        "].join('|'));"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "EVT1000|EVT2000SE|EVT1000||EVT2400"
 
 
 def test_row_mate_is_the_card_beside_this_one() -> None:
