@@ -114,36 +114,49 @@ Eingänge = (Rahmenlänge - 22) / 32
 
 22 ist der feste Anteil: 20 Byte Kopf plus Prüfsumme plus Ende. Zwei Eingänge sind 86 Byte, vier Eingänge sind 150 Byte. Das ist die Länge des Rahmens, nicht die Zahl der Module, die gerade Strom liefern.
 
-Kopf nach der ID:
+Kopf, Byte für Byte. Die Spalte „gelesen“ ist der Wert vom EVT2000SE mit Firmware `164/125` und vom EVT1000 mit Firmware `127/125`. Im Rahmen steht kein ASCII-Text. Die UDP-Antwort bleibt `ip,mac,seriennummer`.
 
-| Byte | Inhalt |
-| --- | --- |
-| 10 | erste Zahl der Firmware |
-| 11 | wird nicht ausgewertet. Bei Firmware `164/125` stand hier `0x01`, bei `127/125` stand hier `0x0A` |
-| 12 | zweite Zahl der Firmware. Angezeigt wird `Byte10/Byte12`, also `164/125` oder `127/125` |
-| 13 | wird nicht ausgewertet. Bei beiden genannten Firmwares stand hier `0x51` |
-| 14 | Energiezähler: `0` keiner, `1` einphasig, `3` dreiphasig |
-| 15 | Phase: `0` nicht gesetzt, `1` A, `2` B, `3` C |
-| 16 | Rückspeisesperre: `1` an, sonst aus |
-| 17–19 | werden nicht ausgewertet |
+| Byte | Gelesen, 4 Eingänge | Gelesen, 2 Eingänge | Bedeutung |
+| --- | --- | --- | --- |
+| 0 | `0x68` | `0x68` | Start |
+| 1–2 | `0x0096` = 150 | `0x0056` = 86 | Länge des ganzen Rahmens |
+| 3 | `0x68` | `0x68` | zweites Startbyte |
+| 4–5 | `0x1051` | `0x1051` | Steuerbefehl der Datenantwort |
+| 6–9 | 4 Byte ID | 4 Byte ID | Seriennummer, 8 Hex-Zeichen |
+| 10 | `0xA4` = 164 | `0x7F` = 127 | erste Zahl der Firmware |
+| 11 | `0x01` | `0x0A` | keine belegte Bedeutung. Stabil auf diesen beiden Geräten, siehe unten |
+| 12 | `0x7D` = 125 | `0x7D` = 125 | zweite Zahl der Firmware. Angezeigt wird Byte 10 `/` Byte 12 |
+| 13 | `0x51` | `0x51` | keine belegte Bedeutung. Auf diesen beiden Geräten gleich, unterscheidet sie also nicht. Ein öffentlicher Rahmen eines anderen Modells trägt hier `0x00` |
+| 14 | `0x00` | `0x00` | Energiezähler: `0` keiner, `1` einphasig, `3` dreiphasig |
+| 15 | `0x00` | `0x00` | Phase: `0` nicht gesetzt, `1` A, `2` B, `3` C |
+| 16 | `0x00` | `0x00` | Rückspeisesperre: `1` an, sonst aus |
+| 17–19 | `0x00` | `0x00` | keine belegte Bedeutung. Auf beiden Geräten null |
 
-Byte 11 ist kein Modellbyte. Eine zweite Lesung derselben zwei Geräte zeigte dieselben Kopfbytes, und im ganzen TCP-Rahmen steht kein ASCII-Text. Die UDP-Antwort bleibt `ip,mac,seriennummer`. Byte 4 und 5 jedes Eingangs wiederholen nur die Firmware (`164/125` bzw. `127/125`). Die Rahmenlänge ist die Eingangsanzahl. Öffentliche Mitschnitte eines EVT800 haben ebenfalls Byte 11 = `0x01` und zwei Eingänge, deshalb sind weder Byte 11 noch die Eingangsanzahl eine Modellkennung. Die Erkennung bleibt die Firmware-Zeichenkette.
+Byte 11 ist kein Modellbyte. Es unterscheidet diese beiden Geräte (`0x01` gegen `0x0A`), ein öffentlicher Mitschnitt eines EVT800 trägt aber ebenfalls `0x01` und hat zwei Eingänge. Dieselbe Zahl käme damit bei einem großen Vier-Eingangs-Gerät und bei einem anderen Zwei-Eingangs-Modell vor.
 
-Jeder Eingang ist 32 Byte ab Index `20 + n * 32`. Alle Werte außer der Seriennummer sind vorzeichenlose Ganzzahlen, Big-Endian.
+### Warum die Eingangsanzahl nicht das Modell ist
+
+Vier Eingänge sind bei diesen Geräten der EVT2000SE, zwei Eingänge der EVT1000. Die Integration legt daraus schon die Eingänge an: die Rahmenlänge sagt, wie viele Blöcke folgen. Sie sagt nicht, welches Produkt das ist. Ein EVT800 hat ebenfalls zwei Eingänge und einen 86-Byte-Rahmen. Würde jede Länge 86 die 1000-W-Tabelle auswählen, bekäme dieser Wechselrichter die Stufen des EVT1000. Die Erkennung bleibt die Firmware-Zeichenkette `127/125` bzw. `164/125`.
+
+Jeder Eingang ist 32 Byte ab Index `20 + n * 32`. Alle ausgewerteten Messwerte sind vorzeichenlose Ganzzahlen, Big-Endian.
 
 | Offset | Byte | Umrechnung | Einheit |
 | --- | --- | --- | --- |
-| 0–3 | 4 | acht Hex-Zeichen | Modul-Seriennummer |
-| 4–5 | 2 | nicht ausgewertet | |
+| 0–3 | 4 | acht Hex-Zeichen | Modul-Seriennummer. Der erste Eingang trägt die ID des Wechselrichters, jeder weitere zählt um eins hoch |
+| 4 | 1 | gleich Byte 10 des Kopfes | erste Firmware-Zahl, in jedem Eingang wiederholt |
+| 5 | 1 | gleich Byte 12 des Kopfes | zweite Firmware-Zahl, in jedem Eingang wiederholt. Byte 11 des Kopfes kommt hier nicht vor |
 | 6–7 | 2 | Rohwert × 64 / 32768 | Volt DC |
 | 8–9 | 2 | Rohwert × 512 / 32768 | Watt |
 | 10–13 | 4 | Rohwert × 4 / 32768 | kWh, laufender Zähler |
 | 14–15 | 2 | Rohwert × 256 / 32768 − 40 | °C |
 | 16–17 | 2 | Rohwert × 512 / 32768 | Volt Netz |
 | 18–19 | 2 | Rohwert × 128 / 32768 | Hertz |
-| 20–31 | 12 | nicht ausgewertet | |
+| 20–24 | 5 | — | auf allen Eingängen beider Geräte `0x00` |
+| 25 | 1 | — | `0x01` nur auf Eingang 1 des EVT2000SE, sonst `0x00`. Keine belegte Bedeutung |
+| 26–27 | 2 | — | auf allen Eingängen `0x00` |
+| 28–31 | 4 | — | nur Eingang 1 weicht von null ab und blieb über zwei Lesungen gleich, während Leistung und Netzspannung sich änderten. EVT2000SE: `57 C0 17 C0`. EVT1000: `59 00 19 00`. Die übrigen Eingänge sind `00 00 00 00`. Keine belegte Bedeutung und keine Modellkennung, weil die Bytes nicht in jedem Eingang stehen |
 
-Die Integration rundet die berechneten Werte auf zwei Nachkommastellen. Die Summe ist die Summe dieser gerundeten Eingänge, noch einmal auf zwei Stellen gerundet.
+Die Integration rundet die berechneten Werte auf zwei Nachkommastellen. Die Summe ist die Summe dieser gerundeten Eingänge, noch einmal auf zwei Stellen gerundet. Offset 20–31 wertet sie nicht aus.
 
 ## Leistungsbegrenzung
 
@@ -163,7 +176,32 @@ Der Wechselrichter nimmt keine Wattzahl entgegen, sondern ein Byte. Dieselbe Num
 
 600 W gibt es auf beiden Geräten und ist ein anderes Byte: `0x09` auf dem EVT2000SE, `0x01` auf dem EVT1000.
 
-Lesen: neue TCP-Verbindung, `0x1041` als ASCII-Hex, Antwort `0x1006`. Im Statusrahmen ist **Byte 14** der Code. Byte 10 desselben Rahmens ist nicht der Code. Eine gelesene Antwort von einem EVT1000 mit Firmware `127/125` trug `0x00` und ist damit die Stufe 1000 W.
+Lesen: neue TCP-Verbindung, `0x1041` als ASCII-Hex, Antwort `0x1006`, 32 Byte. Im Statusrahmen ist **Byte 14** der Code. Byte 10 desselben Rahmens ist nicht der Code. Eine gelesene Antwort von einem EVT1000 mit Firmware `127/125` trug `0x00` und ist damit die Stufe 1000 W. Eine Antwort des EVT2000SE trug ebenfalls `0x00`, also die Stufe 2000 W.
+
+Der Statusrahmen wiederholt die Firmware nicht. Bytes, die auf beiden Geräten gleich waren:
+
+| Byte | Gelesen | Bedeutung |
+| --- | --- | --- |
+| 0–3 | `68 00 20 68` | Start und Länge 32 |
+| 4–5 | `0x1006` | Steuerbefehl der Statusantwort |
+| 6–9 | 4 Byte ID | dieselbe Seriennummer wie im Datenrahmen |
+| 10–13 | `00 00 00 00` | nicht die Firmware. Auf beiden Geräten null |
+| 14 | `0x00` | Begrenzungs-Code. Watt erst über die Firmware-Tabelle |
+| 15 | `0x00` | keine belegte Bedeutung |
+| 16 | `0x4B` | auf beiden Geräten gleich. Keine belegte Bedeutung |
+| 17–18 | `00 00` | keine belegte Bedeutung |
+| 19 | wechselt | beim EVT1000 in zwei Lesungen `0x84` und später `0x92`. Kein festes Kennzeichen |
+| 20 | `0x03` bzw. `0x01` | EVT2000SE einmal `0x03`, EVT1000 zweimal `0x01`. Keine belegte Bedeutung |
+| 21–22 | `00 00` | keine belegte Bedeutung |
+| 23 | `0x01` | auf beiden gleich |
+| 24 | `0x05` | auf beiden gleich |
+| 25 | `0x00` | keine belegte Bedeutung |
+| 26 | `0x45` bzw. `0x32` | EVT2000SE `0x45`, EVT1000 `0x32`. Keine belegte Bedeutung |
+| 27–29 | `00 00 00` | keine belegte Bedeutung |
+| 30 | Prüfsumme | hängt vom Rahmen ab |
+| 31 | `0x16` | Ende |
+
+Keines dieser Bytes ist ein Modellname. Byte 19 ändert sich mit der Zeit und fällt damit als Erkennung aus.
 
 Schreiben, nur zur Erklärung, das Skript tut es nicht: Befehl `0x1137`, ein Nutzbyte mit dem Code, Rahmen ohne die Füllbytes der Datenanfrage. Die Antwort hat wieder `0x1137` und wiederholt den Code in **Byte 10**. Die Integration übernimmt den Wert erst, wenn dieses Byte dem gesendeten Code entspricht. Kommt die Firmware erst nach dem ersten Statuslesen an, wird der gespeicherte Code mit der dann bekannten Tabelle neu in Watt übersetzt. `0x00` ist bis dahin 2000 W und auf einem EVT1000 danach 1000 W.
 
