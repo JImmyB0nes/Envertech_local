@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.11] - 2026-11-29
+
+### Added
+
+- Firmware `127/125` is recognised as an EVT1000: 1000 W rated power and
+  power-limit steps 300, 400, 600, 700, 720, 800, 820, 900 and 1000 W.
+  Firmware `164/125` is an EVT2000SE and keeps the 2000 W steps. The device
+  model in Home Assistant follows that firmware. The overview bar and the
+  combined gauge use each inverter's own rating, so one EVT1000 and three
+  EVT2000SE add up to 7000 W.
+
+### Changed
+
+- A power limit read before the first data frame is decoded again once the
+  firmware string arrives. The same wire code is 2000 W on an EVT2000SE and
+  1000 W on an EVT1000. Unknown firmware keeps the 2000 W table.
+
 ## [1.5.10] - 2026-11-29
 
 ### Changed

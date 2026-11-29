@@ -140,6 +140,31 @@ def test_parse_handles_ack_short_and_unknown_frames() -> None:
     assert protocol.parse_inverter_response(unknown) == ({}, None, 999)
 
 
+def test_status_code_is_half_the_watts_on_evt1000() -> None:
+    """Byte 14 of 0x1006 is the shared wire code. Firmware picks the watts."""
+    raw = [0] * 16
+    raw[4] = 0x10
+    raw[5] = 0x06
+    raw[14] = 0x00
+    assert protocol.status_limit_code(raw) == 0x00
+    assert protocol.parse_status_response(raw) == 2000
+    assert protocol.parse_status_response(raw, "164/125") == 2000
+    assert protocol.parse_status_response(raw, "127/125") == 1000
+
+    assert protocol.status_limit_code([0x10, 0x06]) is None
+
+
+def test_ack_code_maps_600_w_differently_per_firmware() -> None:
+    """0x01 is 1200 W on the EVT2000SE and 600 W on the EVT1000."""
+    raw = [0] * 12
+    raw[4] = 0x11
+    raw[5] = 0x37
+    raw[10] = 0x01
+    assert protocol.ack_limit_code(raw) == 0x01
+    assert protocol.parse_power_control_ack(raw) == 1200
+    assert protocol.parse_power_control_ack(raw, "127/125") == 600
+
+
 def test_header_only_frame_has_no_panels_and_no_crash() -> None:
     """A frame shorter than one module block must not raise or invent panels."""
     raw = _frame(1)[: 20 + 32]

@@ -127,7 +127,7 @@ Kopf nach der ID:
 | 16 | Rückspeisesperre: `1` an, sonst aus |
 | 17–19 | werden nicht ausgewertet |
 
-Byte 11 ist kein Modellbyte. Es unterscheidet die beiden hier gelesenen Firmwares, ist aber nirgends als Modellkennung festgelegt. Die Erkennung bleibt die Firmware-Zeichenkette.
+Byte 11 ist kein Modellbyte. Eine zweite Lesung derselben zwei Geräte zeigte dieselben Kopfbytes, und im ganzen TCP-Rahmen steht kein ASCII-Text. Die UDP-Antwort bleibt `ip,mac,seriennummer`. Byte 4 und 5 jedes Eingangs wiederholen nur die Firmware (`164/125` bzw. `127/125`). Die Rahmenlänge ist die Eingangsanzahl. Öffentliche Mitschnitte eines EVT800 haben ebenfalls Byte 11 = `0x01` und zwei Eingänge, deshalb sind weder Byte 11 noch die Eingangsanzahl eine Modellkennung. Die Erkennung bleibt die Firmware-Zeichenkette.
 
 Jeder Eingang ist 32 Byte ab Index `20 + n * 32`. Alle Werte außer der Seriennummer sind vorzeichenlose Ganzzahlen, Big-Endian.
 

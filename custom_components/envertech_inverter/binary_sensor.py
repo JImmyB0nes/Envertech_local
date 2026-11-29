@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DEVICE_NAME, DOMAIN, MANUFACTURER
 from .coordinator import InverterSocketCoordinator
+from .power import device_model
 
 
 def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
@@ -22,7 +23,7 @@ def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
         identifiers={(DOMAIN, f"{DEVICE_NAME}_{coordinator.sn}")},
         name=f"{DEVICE_NAME} {coordinator.sn}",
         manufacturer=MANUFACTURER,
-        model="Microinverter",
+        model=device_model(coordinator.data.get("firmware_version")),
         sw_version=coordinator.data.get("firmware_version"),
     )
 

@@ -135,36 +135,49 @@ def build_inverter_powercontrol_command(current_id_hex: str, level: int) -> byte
     )
 
 
-def parse_status_response(raw: list[int]) -> int | None:
+def _frame_code(raw: list[int], index: int, control_code: int) -> int | None:
+    """Return one code byte when the frame is long enough and has that control code."""
+    if not raw or len(raw) <= index:
+        return None
+    if int.from_bytes(raw[4:6], "big") != control_code:
+        return None
+    return int(raw[index])
+
+
+def status_limit_code(raw: list[int]) -> int | None:
+    """Wire code in byte 14 of a ``0x1006`` status frame, or ``None``."""
+    return _frame_code(raw, 14, CONTROL_ACK)
+
+
+def ack_limit_code(raw: list[int]) -> int | None:
+    """Wire code echoed in byte 10 of a ``0x1137`` acknowledgement, or ``None``."""
+    return _frame_code(raw, 10, CONTROL_POWER_CONTROL)
+
+
+def parse_status_response(raw: list[int], firmware: str | None = None) -> int | None:
     """Return the currently set power limit in watts from a ``0x1006`` frame.
 
     The inverter replies to the status request (``0x1041``) with a 32-byte
     ``0x1006`` frame whose byte 14 is the watt code currently in effect. Byte
     10 of the same frame shape is always ``0x00`` and is *not* the code.
+    The same code is 2000 W on an EVT2000SE and 1000 W on an EVT1000, so
+    ``firmware`` selects the watt table.
 
     ``None`` is returned for frames that are too short, carry a different
     control code or hold a code this firmware does not describe, so a status
     read never raises and the entity simply keeps its last known value.
     """
-    if not raw or len(raw) < 15:
-        return None
-    if int.from_bytes(raw[4:6], "big") != CONTROL_ACK:
-        return None
-    return watts_for_code(raw[14])
+    return watts_for_code(status_limit_code(raw), firmware)
 
 
-def parse_power_control_ack(raw: list[int]) -> int | None:
+def parse_power_control_ack(raw: list[int], firmware: str | None = None) -> int | None:
     """Return the watts confirmed by a ``0x1137`` acknowledgement frame.
 
     The inverter answers the power-limit command with the same control code and
     echoes the applied code in byte 10, so the reply can be verified against
     what was sent instead of trusting that the write went through.
     """
-    if not raw or len(raw) < 11:
-        return None
-    if int.from_bytes(raw[4:6], "big") != CONTROL_POWER_CONTROL:
-        return None
-    return watts_for_code(raw[10])
+    return watts_for_code(ack_limit_code(raw), firmware)
 
 
 def _to_int16(byte1: int, byte2: int) -> int:

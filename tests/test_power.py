@@ -103,3 +103,37 @@ def test_code_and_watt_dicts_are_two_way() -> None:
 
 def test_watts_from_label_accepts_int_input() -> None:
     assert power.watts_from_label("600") == 600
+
+
+EVT1000 = "127/125"
+EVT2000SE = "164/125"
+EVT1000_LIMITS = (300, 400, 600, 700, 720, 800, 820, 900, 1000)
+
+
+def test_evt1000_uses_half_the_watts_for_the_same_codes() -> None:
+    """600 W exists on both models and is a different wire code on each."""
+    assert power.code_for_watts(1000, EVT1000) == 0x00
+    assert power.watts_for_code(0x00, EVT1000) == 1000
+    assert power.code_for_watts(600, EVT1000) == 0x01
+    assert power.code_for_watts(600, EVT2000SE) == 0x09
+    assert power.code_for_watts(600) == 0x09
+    assert power.watts_for_code(0x09, EVT1000) == 300
+    for watts in EVT1000_LIMITS:
+        assert power.watts_for_code(power.code_for_watts(watts, EVT1000), EVT1000) == watts
+    assert power.code_for_watts(2000, EVT1000) is None
+    assert power.code_for_watts(1000, EVT2000SE) is None
+
+
+def test_device_model_follows_the_two_known_firmwares() -> None:
+    assert power.device_model(EVT1000) == "EVT1000"
+    assert power.device_model(EVT2000SE) == "EVT2000SE"
+    assert power.device_model(None) == "Microinverter"
+    assert power.device_model("12/56") == "Microinverter"
+    assert power.rated_watts(EVT1000) == 1000
+    assert power.rated_watts(EVT2000SE) == 2000
+    assert power.rated_watts(None) == 2000
+
+
+def test_evt1000_limit_labels() -> None:
+    assert power.limit_labels(EVT1000) == tuple(f"{watts} W" for watts in EVT1000_LIMITS)
+    assert power.limit_options(EVT1000) == EVT1000_LIMITS

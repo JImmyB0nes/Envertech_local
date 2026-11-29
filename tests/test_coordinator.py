@@ -136,3 +136,16 @@ def test_disconnect_updates_reconnect_bookkeeping() -> None:
     coord._handle_data({"total_power": 1.0})
     coord._handle_disconnect(None)
     assert coord.reconnect_count == 2
+
+
+def test_stored_limit_code_follows_firmware_when_it_arrives() -> None:
+    """Code 0x00 is 2000 W until firmware 127/125 says the unit is an EVT1000."""
+    coord = _make_coordinator()
+    coord._power_limit_code = 0x00
+    coord.power_limit = 2000
+
+    coord._handle_data({"firmware_version": "127/125", "total_power": 1.0})
+    assert coord.power_limit == 1000
+
+    coord._handle_data({"firmware_version": "164/125", "total_power": 2.0})
+    assert coord.power_limit == 2000

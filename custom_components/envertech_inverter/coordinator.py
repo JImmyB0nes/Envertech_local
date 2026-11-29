@@ -14,18 +14,18 @@ from homeassistant.util import dt as dt_util
 from .command import exchange, split_frames
 from .earnings import price_per_kwh
 from .panels import panel_indices
-from .power import code_for_watts
+from .power import code_for_watts, watts_for_code
 from .protocol import (
     CONTROL_ACK,
     CONTROL_DATA_RESPONSE,
     CONTROL_POWER_CONTROL,
+    ack_limit_code,
     build_inverter_break_command,
     build_inverter_powercontrol_command,
     build_inverter_request,
     build_inverter_status_request,
     parse_inverter_response,
-    parse_power_control_ack,
-    parse_status_response,
+    status_limit_code,
 )
 from .stream import run_with_reconnect, stream_inverter
 from .const import (
@@ -65,6 +65,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self._stream_task: asyncio.Task | None = None
         self._stale_counters: dict[str, int] = {}
         self.power_limit: int | None = None
+        self._power_limit_code: int | None = None
         self._command_lock = asyncio.Lock()
 
     async def _async_update_data(self) -> dict:
@@ -132,7 +133,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         than assumed. Returns ``True`` only when the inverter confirms the
         exact value; on failure the previous limit stays in effect.
         """
-        code = code_for_watts(watts) if watts is not None else None
+        code = code_for_watts(watts, self._firmware()) if watts is not None else None
         if code is None:
             return False
         request = build_inverter_powercontrol_command(self.sn, code)
@@ -147,8 +148,9 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 CONTROL_POWER_CONTROL,
                 skip_codes=(CONTROL_DATA_RESPONSE, CONTROL_ACK),
             )
-        if parse_power_control_ack(frame or []) == watts:
-            self.power_limit = watts
+        confirmed = ack_limit_code(frame or [])
+        if confirmed is not None and confirmed == code:
+            self._apply_limit_code(confirmed)
             self.async_update_listeners()
             return True
         return False
@@ -172,9 +174,9 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 CONTROL_ACK,
                 skip_codes=(CONTROL_DATA_RESPONSE,),
             )
-        watts = parse_status_response(frame or [])
-        if watts is not None:
-            self.power_limit = watts
+        code = status_limit_code(frame or [])
+        if code is not None:
+            self._apply_limit_code(code)
             self.async_update_listeners()
         elif frame is None:
             _LOGGER.warning(
@@ -230,7 +232,34 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self.number_of_panels = len(panel_indices(self.data))
         self.connected = True
         self.last_error = None
+        self._reread_power_limit()
         self.async_set_updated_data(self.data)
+
+    def _firmware(self) -> str | None:
+        """Firmware string from the live stream, once a data frame has arrived."""
+        version = self.data.get("firmware_version")
+        return version if isinstance(version, str) else None
+
+    def _apply_limit_code(self, code: int) -> None:
+        """Store the wire code and the watts it means on the current firmware."""
+        self._power_limit_code = int(code)
+        watts = watts_for_code(self._power_limit_code, self._firmware())
+        if watts is not None:
+            self.power_limit = watts
+
+    def _reread_power_limit(self) -> None:
+        """Decode the stored code again when the firmware string shows up.
+
+        A status read can land before the first data frame. Code ``0x00`` is
+        then 2000 W. On an EVT1000 the same code is 1000 W, so the displayed
+        cap has to follow the firmware as soon as the stream reports it.
+        """
+        code = getattr(self, "_power_limit_code", None)
+        if code is None:
+            return
+        watts = watts_for_code(code, self._firmware())
+        if watts is not None:
+            self.power_limit = watts
 
     @callback
     def _handle_disconnect(self, error: BaseException | None) -> None:
