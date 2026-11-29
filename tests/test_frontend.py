@@ -112,6 +112,22 @@ def test_overview_row_shows_each_power_limit() -> None:
     assert "cap.hidden = text === \"—\"" in text
 
 
+def test_row_mate_is_the_card_beside_this_one() -> None:
+    """Two-column rows are pairs: 0 with 1, 2 with 3, and the last odd card is alone."""
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "console.log([rowMate(0, 4), rowMate(1, 4), rowMate(2, 4), rowMate(3, 4), String(rowMate(2, 3))].join('|'));"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "1|0|3|2|null"
+    assert "rowMate(index, count)" in text
+
+
 def test_month_bars_cover_each_day_so_far() -> None:
     """The month chart is one bar per day from the 1st through today."""
     text = CARD.read_text(encoding="utf-8")
