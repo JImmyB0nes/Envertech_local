@@ -182,6 +182,30 @@ def test_month_bars_cover_each_day_so_far() -> None:
     assert result.stdout.strip() == "29|29|1|1.5|29"
 
 
+def test_quiet_row_shows_context_for_peak_month_and_year() -> None:
+    """The three quiet tiles carry a second line and a meter, not just a number."""
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    for slot in ("peaksub", "monthsub", "yearsub", "peakbar", "monthbar", "yearbar"):
+        assert f'data-slot="{slot}"' in text
+    assert "_fillQuiet(hass, overview, devices, map, cap)" in text
+    script = (
+        f"{head}\n"
+        "const now = new Date(2026, 10, 29, 15, 0, 0);"
+        "const monthStart = monthSoFar(now).start;"
+        "const yearStart = new Date(now.getFullYear(), 0, 1);"
+        "const days = [daysInto(monthStart, now), daysInto(yearStart, now)];"
+        "const midnight = new Date(2026, 10, 29).getTime();"
+        "const peak = peakSince([{t: new Date(2026,10,29,13,12).getTime(), v: 2240}, {t: midnight, v: 900}], midnight);"
+        "console.log(days.join('|') + '|' + peak.v + '|' + clockLabel(peak.t, 'de'))"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip().startswith("29|333|2240|13:12")
+
+
 def test_register_card_serves_the_module_once() -> None:
     """Setup adds one static path and one extra module URL."""
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager

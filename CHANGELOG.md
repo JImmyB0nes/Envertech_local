@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.12] - 2026-11-29
+
+### Added
+
+- The row below the three tiles is no longer a flat text line. Peak, month and
+  year are compact tiles with an icon, a value and a second line that puts the
+  number in context: peak shows the time it reached and its share of the rated
+  power, month and year show the average per day. A thin meter under each tile
+  reads as the share of rated power for the peak and as the elapsed part of the
+  month or year, so a value below its own average is visible at a glance.
+  Translated for English, German and Polish.
+
 ## [1.5.11] - 2026-11-29
 
 ### Added

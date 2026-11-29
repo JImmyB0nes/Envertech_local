@@ -66,6 +66,11 @@ const TEXT = {
     peak: "Peak today",
     month: "This month",
     year: "This year",
+    at: "at",
+    perDay: "avg per day",
+    ofRated: "share of rated power",
+    monthElapsed: "month elapsed",
+    yearElapsed: "year elapsed",
     limit: "Power limit",
     details: "Panel details",
     history: "Power, last 24 hours",
@@ -108,6 +113,11 @@ const TEXT = {
     peak: "Spitze heute",
     month: "Dieser Monat",
     year: "Dieses Jahr",
+    at: "um",
+    perDay: "Ø pro Tag",
+    ofRated: "Anteil der Nennleistung",
+    monthElapsed: "Monat verstrichen",
+    yearElapsed: "Jahr verstrichen",
     limit: "Leistungsbegrenzung",
     details: "Panel-Details",
     history: "Leistung, letzte 24 Stunden",
@@ -150,6 +160,11 @@ const TEXT = {
     peak: "Szczyt dzisiaj",
     month: "Ten miesiąc",
     year: "Ten rok",
+    at: "o godz.",
+    perDay: "średnio na dobę",
+    ofRated: "udział mocy znamionowej",
+    monthElapsed: "miesiąc upłynął",
+    yearElapsed: "rok upłynął",
     limit: "Limit mocy",
     details: "Szczegóły paneli",
     history: "Moc, ostatnie 24 godziny",
@@ -369,10 +384,28 @@ function peakSince(points, midnight) {
       continue;
     }
     if (peak === null || point.v > peak) {
-      peak = point.v;
+      peak = point;
     }
   }
   return peak;
+}
+
+function dayFraction(start, end) {
+  const span = end - start;
+  if (!(span > 0)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, ((Date.now() - start.getTime()) / span) * 100));
+}
+
+function wholeDay(now) {
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+function daysInto(start, now) {
+  return Math.max(1, Math.round((wholeDay(now) - wholeDay(start)) / 86400000) + 1);
 }
 
 function localMidnight() {
@@ -771,6 +804,7 @@ class EnvertechInverterCard extends HTMLElement {
       this._month = [];
       this._legend = "";
       this._combinedPeak = null;
+      this._combinedPeakAt = null;
       this._historyKey = "";
       this._signature = "";
     }
@@ -1004,6 +1038,7 @@ class EnvertechInverterCard extends HTMLElement {
     this._month = [];
     this._legend = "";
     this._combinedPeak = null;
+    this._combinedPeakAt = null;
     this._signature = "";
     this._historyKey = "";
     const blocked = this._historyLoading;
@@ -1144,10 +1179,17 @@ class EnvertechInverterCard extends HTMLElement {
         .stat strong { max-width: 100%; overflow-wrap: anywhere; font-size: 1.08rem; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
         .ico { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 4px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
         .ico ha-icon { --mdc-icon-size: 16px; width: 16px; height: 16px; }
-        .quiet { display: flex; align-items: stretch; }
-        .quiet .stat { flex: 1; flex-direction: row; align-items: baseline; gap: 8px; background: transparent; box-shadow: none; border-radius: 0; padding: 0 12px; border-left: 1px solid var(--line); }
-        .quiet .stat:first-child { border-left: 0; padding-left: 2px; }
-        .quiet .stat strong { font-size: 0.92rem; }
+        .quiet { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .quiet .stat { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px 12px; border-radius: 16px; background: color-mix(in srgb, var(--primary-text-color) 3%, var(--card-background-color)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 7%, transparent); }
+        .quiet .stat .qhead { display: flex; align-items: center; gap: 6px; }
+        .quiet .stat .qhead ha-icon { --mdc-icon-size: 14px; width: 14px; height: 14px; color: var(--accent); }
+        .quiet .stat .qhead span { color: var(--secondary-text-color); font-size: 0.72rem; }
+        .quiet .stat strong { font-size: 1rem; }
+        .quiet .stat .qsub { color: var(--secondary-text-color); font-size: 0.7rem; min-height: 1em; font-variant-numeric: tabular-nums; }
+        .quiet .stat .qsub[hidden] { display: none; }
+        .quiet .meter { width: 100%; height: 4px; margin-top: 2px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); }
+        .quiet .meter i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.3s ease; }
+        .quiet .meter.ink i { background: linear-gradient(90deg, #f6b21a, #37b24d); }
         h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 0.86rem; font-weight: 700; }
         .legend { gap: 10px; flex-wrap: wrap; margin: 0 0 6px; color: var(--secondary-text-color); font-size: 0.72rem; }
         .legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
@@ -1199,9 +1241,7 @@ class EnvertechInverterCard extends HTMLElement {
         .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; text-align: center; color: var(--secondary-text-color); }
         @container (max-width: 520px) {
           .chips { grid-template-columns: 1fr; }
-          .quiet { flex-direction: column; }
-          .quiet .stat { border-left: 0; border-top: 1px solid var(--line); padding: 8px 2px; }
-          .quiet .stat:first-child { border-top: 0; }
+          .quiet { grid-template-columns: 1fr; }
           .control { flex-wrap: wrap; }
           .control label { width: 100%; min-width: 0; margin-left: 0; }
         }
@@ -1233,9 +1273,9 @@ class EnvertechInverterCard extends HTMLElement {
                 <button type="button" class="stat" data-entity=""><span class="ico"><ha-icon icon="mdi:piggy-bank-outline"></ha-icon></span><span>${esc(t(hass, "totalEarnings"))}</span><strong data-slot="earntot"></strong></button>
               </div>
               <div class="quiet">
-                <button type="button" class="stat" data-entity=""><span>${esc(t(hass, "peak"))}</span><strong data-slot="peak"></strong></button>
-                <button type="button" class="stat" data-entity=""><span>${esc(t(hass, "month"))}</span><strong data-slot="month"></strong></button>
-                <button type="button" class="stat" data-entity=""><span>${esc(t(hass, "year"))}</span><strong data-slot="year"></strong></button>
+                <button type="button" class="stat" data-entity=""><span class="qhead"><ha-icon icon="mdi:arrow-collapse-up"></ha-icon><span>${esc(t(hass, "peak"))}</span></span><strong data-slot="peak"></strong><span class="qsub" data-slot="peaksub" hidden></span><span class="meter ink"><i data-slot="peakbar" style="width:0%"></i></span></button>
+                <button type="button" class="stat" data-entity=""><span class="qhead"><ha-icon icon="mdi:calendar-range"></ha-icon><span>${esc(t(hass, "month"))}</span></span><strong data-slot="month"></strong><span class="qsub" data-slot="monthsub" hidden></span><span class="meter"><i data-slot="monthbar" style="width:0%"></i></span></button>
+                <button type="button" class="stat" data-entity=""><span class="qhead"><ha-icon icon="mdi:calendar-blank"></ha-icon><span>${esc(t(hass, "year"))}</span></span><strong data-slot="year"></strong><span class="qsub" data-slot="yearsub" hidden></span><span class="meter"><i data-slot="yearbar" style="width:0%"></i></span></button>
               </div>
               <section class="tile"><h3><ha-icon icon="mdi:flash"></ha-icon>${esc(t(hass, "history"))}</h3><div class="legend" data-slot="legend"></div><div class="chart" data-slot="spark"></div></section>
               <div class="charts">
@@ -1310,6 +1350,91 @@ class EnvertechInverterCard extends HTMLElement {
     }
     node._html = html;
     node.innerHTML = html;
+  }
+
+  _quietValue(devices, map, overview, key) {
+    if (overview) {
+      return this._sum(devices, key);
+    }
+    return num(this._hass.states[map[key]]);
+  }
+
+  _quietMeter(slot, percent, label) {
+    const bar = this.shadowRoot.querySelector(`[data-slot="${slot}"]`);
+    if (!bar) {
+      return;
+    }
+    const width = Number.isFinite(percent) ? `${Math.max(0, Math.min(100, percent)).toFixed(1)}%` : "0%";
+    if (bar.style.width !== width) {
+      bar.style.width = width;
+    }
+    const owner = bar.closest(".stat");
+    if (owner) {
+      owner.title = Number.isFinite(percent) ? `${label} ${Math.round(percent)} %` : "";
+    }
+  }
+
+  _quietSub(slot, text) {
+    const node = this.shadowRoot.querySelector(`[data-slot="${slot}"]`);
+    if (!node) {
+      return;
+    }
+    const value = text || "";
+    if (node.textContent !== value) {
+      node.textContent = value;
+    }
+    node.hidden = !value;
+  }
+
+  _fillQuiet(hass, overview, devices, map, cap) {
+    const lang = language(hass);
+    const now = new Date();
+    const peak = overview
+      ? (() => {
+          const current = this._sum(devices, "total_power");
+          const stored = Number.isFinite(this._combinedPeak) ? this._combinedPeak : null;
+          if (Number.isFinite(current)) {
+            return stored === null ? current : Math.max(stored, current);
+          }
+          return stored;
+        })()
+      : num(hass.states[map.peak_power_daily]);
+    const peakShare = peak === null || !cap ? null : (peak / cap) * 100;
+    const peakAt = this._combinedPeakAt;
+    if (peak === null) {
+      this._quietSub("peaksub", "");
+    } else {
+      const share = peakShare === null ? "" : `${peakShare < 10 ? peakShare.toFixed(0) : Math.round(peakShare)} % ${t(hass, "ofRated")}`;
+      const when = Number.isFinite(peakAt) ? `${t(hass, "at")} ${clockLabel(peakAt, lang)}` : "";
+      this._quietSub("peaksub", [when, share].filter(Boolean).join(" · "));
+    }
+    this._quietMeter("peakbar", peakShare, t(hass, "ofRated"));
+
+    const monthStart = monthSoFar(now).start;
+    const monthDays = daysInto(monthStart, now);
+    const monthTotal = this._quietValue(devices, map, overview, "energy_monthly");
+    const monthPerDay = monthTotal === null ? null : monthTotal / monthDays;
+    const monthEntity = overview ? firstEntity(devices, "energy_monthly") : map.energy_monthly;
+    this._quietSub(
+      "monthsub",
+      monthPerDay === null
+        ? ""
+        : `${t(hass, "perDay")} ${formatLike(hass, monthEntity, monthPerDay)}`
+    );
+    this._quietMeter("monthbar", dayFraction(monthStart, new Date(now.getFullYear(), now.getMonth() + 1, 1)), t(hass, "monthElapsed"));
+
+    const yearStart = new Date(now.getFullYear(), 0, 1);
+    const yearDays = daysInto(yearStart, now);
+    const yearTotal = this._quietValue(devices, map, overview, "energy_yearly");
+    const yearPerDay = yearTotal === null ? null : yearTotal / yearDays;
+    const yearEntity = overview ? firstEntity(devices, "energy_yearly") : map.energy_yearly;
+    this._quietSub(
+      "yearsub",
+      yearPerDay === null
+        ? ""
+        : `${t(hass, "perDay")} ${formatLike(hass, yearEntity, yearPerDay)}`
+    );
+    this._quietMeter("yearbar", dayFraction(yearStart, new Date(now.getFullYear() + 1, 0, 1)), t(hass, "yearElapsed"));
   }
 
   _fill(view) {
@@ -1421,6 +1546,7 @@ class EnvertechInverterCard extends HTMLElement {
         node.parentElement.dataset.entity = entity;
       }
     }
+    this._fillQuiet(hass, overview, devices, map, cap);
     const badgeValue = overview ? this._sum(devices, "energy_daily") : null;
     const badge = this._setText(
       "todaybadge",
@@ -1781,6 +1907,7 @@ class EnvertechInverterCard extends HTMLElement {
       this._month = [];
       this._legend = "";
       this._combinedPeak = null;
+      this._combinedPeakAt = null;
       this._signature = "";
       this._render();
     }
@@ -1802,7 +1929,9 @@ class EnvertechInverterCard extends HTMLElement {
             let series;
             if (overview) {
               const summed = holdSum(full);
-              this._combinedPeak = peakSince(summed, localMidnight());
+              const peakPoint = peakSince(summed, localMidnight());
+              this._combinedPeak = peakPoint ? peakPoint.v : null;
+              this._combinedPeakAt = peakPoint ? peakPoint.t : null;
               const byPower = new Map(powerIds.map((id, index) => [id, full[index]]));
               series = [
                 {
@@ -1819,6 +1948,9 @@ class EnvertechInverterCard extends HTMLElement {
                 })),
               ];
             } else {
+              const peakPoint = peakSince(full[0] || [], localMidnight());
+              this._combinedPeak = peakPoint ? peakPoint.v : null;
+              this._combinedPeakAt = peakPoint ? peakPoint.t : null;
               series = powerIds.map((_, index) => ({
                 color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
                 wide: index === 0,
@@ -1843,6 +1975,7 @@ class EnvertechInverterCard extends HTMLElement {
             this._sparkMeta = null;
             this._legend = "";
             this._combinedPeak = null;
+            this._combinedPeakAt = null;
           })
       );
     }
