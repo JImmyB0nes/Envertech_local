@@ -91,6 +91,11 @@ def _install_ha_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
 
     class _NumberSelector:
         def __init__(self, config: dict) -> None:
+            # Home Assistant rejects a numeric step below 1e-3. That rejection
+            # happens while the options form is built and the dialog answers 400.
+            step = config.get("step", 1)
+            if step != "any" and float(step) < 1e-3:
+                raise vol.Invalid("step must be at least 0.001 or 'any'")
             self.config = config
 
         def __call__(self, data: Any) -> Any:
@@ -254,6 +259,7 @@ def test_options_form_is_serialisable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fields["poll_interval"].config["mode"] == "dropdown"
     assert fields["price_per_kwh"].config["unit_of_measurement"] == "EUR/kWh"
     assert fields["price_per_kwh"].config["mode"] == "box"
+    assert fields["price_per_kwh"].config["step"] == "any"
     assert fields["poll_interval"].config["options"] == ["5", "10", "30"]
 
 

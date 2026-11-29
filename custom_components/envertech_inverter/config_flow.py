@@ -83,7 +83,10 @@ class InverterMonitorOptionsFlow(config_entries.OptionsFlow):
                         {
                             "min": 0,
                             "max": 100,
-                            "step": 0.0001,
+                            # A numeric step below 0.001 is rejected while the
+                            # form is built, so the dialog never opens (HTTP 400).
+                            # "any" still keeps a price such as 0.3155.
+                            "step": "any",
                             "mode": NumberSelectorMode.BOX,
                             "unit_of_measurement": _currency_unit(self),
                         }

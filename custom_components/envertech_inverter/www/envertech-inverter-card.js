@@ -420,11 +420,29 @@ function peakSince(points, midnight) {
     if (point.t < midnight) {
       continue;
     }
-    if (peak === null || point.v > peak) {
+    if (peak === null || point.v > peak.v) {
       peak = point;
     }
   }
   return peak;
+}
+
+function peakMoment(shown, stored, storedAt, live) {
+  if (!Number.isFinite(shown)) {
+    return null;
+  }
+  if (Number.isFinite(stored) && Number.isFinite(storedAt) && Math.abs(shown - stored) < 0.5) {
+    return storedAt;
+  }
+  if (
+    Number.isFinite(stored) &&
+    Number.isFinite(live) &&
+    shown > stored + 0.5 &&
+    Math.abs(shown - live) < 0.5
+  ) {
+    return Date.now();
+  }
+  return null;
 }
 
 function dayFraction(start, end) {
@@ -1181,9 +1199,9 @@ class EnvertechInverterCard extends HTMLElement {
         const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
         const jump = overview ? ` data-device="${esc(source.id)}"` : "";
         const cap = overview
-          ? `<span class="cap model" data-slot="pmodel-${index}" hidden></span><span class="cap" data-slot="pcap-${index}" hidden></span>`
+          ? `<span class="src-meta"><span class="cap model" data-slot="pmodel-${index}" hidden></span><span class="cap" data-slot="pcap-${index}" hidden></span></span>`
           : "";
-        return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span>${cap}<strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
+        return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong>${cap}</span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
       })
       .join("");
     const detailHtml = panels
@@ -1231,11 +1249,13 @@ class EnvertechInverterCard extends HTMLElement {
         .src { align-items: center; gap: 8px; width: 100%; height: 100%; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; padding: 0; }
         .src ha-icon, .phead ha-icon { color: var(--c, var(--accent)); flex: none; }
         .src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-        .src-line { align-items: baseline; gap: 8px; min-width: 0; }
-        .src-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .src-line { align-items: center; gap: 4px 8px; min-width: 0; flex-wrap: wrap; }
+        .src-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 3.2rem; }
+        .src-meta { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 0 100%; }
+        .src-meta:not(:has(.cap:not([hidden]))) { display: none; }
         .cap { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent); color: var(--secondary-text-color); font-size: 0.68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
         .cap[hidden] { display: none; }
-        .src strong, .rows strong, .phead strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+        .src strong, .rows strong, .phead strong { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .track { display: block; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--c) 22%, transparent); }
         .fill { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); }
         .joins { width: 100%; height: 100%; }
@@ -1472,23 +1492,23 @@ class EnvertechInverterCard extends HTMLElement {
   _fillQuiet(hass, overview, devices, map, cap) {
     const lang = language(hass);
     const now = new Date();
+    const live = overview ? this._sum(devices, "total_power") : num(hass.states[map.total_power]);
+    const stored = Number.isFinite(this._combinedPeak) ? this._combinedPeak : null;
     const peak = overview
-      ? (() => {
-          const current = this._sum(devices, "total_power");
-          const stored = Number.isFinite(this._combinedPeak) ? this._combinedPeak : null;
-          if (Number.isFinite(current)) {
-            return stored === null ? current : Math.max(stored, current);
-          }
-          return stored;
-        })()
+      ? (Number.isFinite(live) ? (stored === null ? live : Math.max(stored, live)) : stored)
       : num(hass.states[map.peak_power_daily]);
     const peakShare = peak === null || !cap ? null : (peak / cap) * 100;
-    const peakAt = this._combinedPeakAt;
+    const peakAt = peakMoment(
+      peak,
+      stored,
+      Number.isFinite(this._combinedPeakAt) ? this._combinedPeakAt : null,
+      live
+    );
     if (peak === null) {
       this._quietSub("peaksub", "");
     } else {
       const share = peakShare === null ? "" : `${peakShare < 10 ? peakShare.toFixed(0) : Math.round(peakShare)} % ${t(hass, "ofRated")}`;
-      const when = Number.isFinite(peakAt) ? `${t(hass, "at")} ${clockLabel(peakAt, lang)}` : "";
+      const when = peakAt === null ? "" : `${t(hass, "at")} ${clockLabel(peakAt, lang)}`;
       this._quietSub("peaksub", [when, share].filter(Boolean).join(" · "));
     }
     this._quietMeter("peakbar", peakShare, t(hass, "ofRated"));

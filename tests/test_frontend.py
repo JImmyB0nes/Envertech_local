@@ -155,6 +155,7 @@ def test_overview_row_shows_each_power_limit() -> None:
     text = CARD.read_text(encoding="utf-8")
     assert 'data-slot="pcap-${index}"' in text
     assert 'data-slot="pmodel-${index}"' in text
+    assert 'class="src-meta"' in text
     assert "item.map.power_limit" in text
     assert "cap.hidden = text === \"—\"" in text
     assert "inverterModel(item.serial, firmwareOf(hass, item), item.model)" in text
@@ -228,11 +229,16 @@ def test_quiet_row_shows_context_for_peak_month_and_year() -> None:
         "const yearStart = new Date(now.getFullYear(), 0, 1);"
         "const days = [daysInto(monthStart, now), daysInto(yearStart, now)];"
         "const midnight = new Date(2026, 10, 29).getTime();"
-        "const peak = peakSince([{t: new Date(2026,10,29,13,12).getTime(), v: 2240}, {t: midnight, v: 900}], midnight);"
-        "console.log(days.join('|') + '|' + peak.v + '|' + clockLabel(peak.t, 'de'))"
+        "const at = new Date(2026,10,29,13,12).getTime();"
+        "const peak = peakSince([{t: midnight - 60000, v: 5000}, {t: midnight, v: 900}, {t: at, v: 2240}], midnight);"
+        "const same = peakMoment(2240, 2240, at, 800) === at;"
+        "const newer = peakMoment(2300, 2240, at, 2300);"
+        "const dropped = peakMoment(2300, 2240, at, 800);"
+        "const waiting = peakMoment(2240, null, null, 2240);"
+        "console.log(days.join('|') + '|' + peak.v + '|' + clockLabel(peak.t, 'de') + '|' + [same, newer !== null && newer > at, dropped === null, waiting === null].join(','))"
     )
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    assert result.stdout.strip().startswith("29|333|2240|13:12")
+    assert result.stdout.strip() == "29|333|2240|13:12|true,true,true,true"
 
 
 def test_register_card_serves_the_module_once() -> None:
