@@ -24,37 +24,70 @@ from .const import (
 )
 from .discovery import discover_devices
 from homeassistant.core import callback
-from homeassistant.helpers.selector import SelectSelector, SelectSelectorMode
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorMode,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 
+def _currency_unit(flow: config_entries.OptionsFlow) -> str:
+    """Home Assistant currency, written as a price per kWh."""
+    hass = getattr(flow, "hass", None)
+    config = getattr(hass, "config", None)
+    currency = getattr(config, "currency", None)
+    if isinstance(currency, str) and currency.strip():
+        return f"{currency.strip()}/kWh"
+    return "kWh"
+
+
+def _poll_choice(value: object) -> str:
+    """Stored poll interval as one of the dropdown values."""
+    try:
+        choice = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        choice = DEFAULT_POLL_INTERVAL
+    if choice not in POLL_INTERVAL_CHOICES:
+        choice = DEFAULT_POLL_INTERVAL
+    return str(choice)
+
+
 class InverterMonitorOptionsFlow(config_entries.OptionsFlow):
-    """Options flow for Envertech Local (poll interval)."""
+    """Options flow for Envertech Local (poll interval and price)."""
 
     async def async_step_init(self, user_input: dict | None = None) -> FlowResult:
         """Handle the options flow."""
         if user_input is not None:
-            interval = int(user_input[CONF_POLL_INTERVAL])
-            if interval not in POLL_INTERVAL_CHOICES:
-                interval = DEFAULT_POLL_INTERVAL
-            user_input[CONF_POLL_INTERVAL] = interval
+            user_input[CONF_POLL_INTERVAL] = int(_poll_choice(user_input[CONF_POLL_INTERVAL]))
             return self.async_create_entry(title="", data=user_input)
 
-        current = self.config_entry.options.get(
-            CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL
+        current = _poll_choice(
+            self.config_entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
         )
-        price = self.config_entry.options.get(
-            CONF_PRICE_PER_KWH, DEFAULT_PRICE_PER_KWH
-        )
+        price = self.config_entry.options.get(CONF_PRICE_PER_KWH, DEFAULT_PRICE_PER_KWH)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_POLL_INTERVAL, default=current): vol.In(
-                        POLL_INTERVAL_CHOICES
+                    vol.Required(CONF_POLL_INTERVAL, default=current): SelectSelector(
+                        {
+                            "options": [str(choice) for choice in POLL_INTERVAL_CHOICES],
+                            "mode": SelectSelectorMode.DROPDOWN,
+                            "translation_key": "poll_interval",
+                        }
                     ),
-                    vol.Required(CONF_PRICE_PER_KWH, default=price): PRICE_VALIDATOR,
+                    vol.Required(CONF_PRICE_PER_KWH, default=price): NumberSelector(
+                        {
+                            "min": 0,
+                            "max": 100,
+                            "step": 0.0001,
+                            "mode": NumberSelectorMode.BOX,
+                            "unit_of_measurement": _currency_unit(self),
+                        }
+                    ),
                 }
             ),
         )
@@ -69,8 +102,6 @@ def _validate_ip(value: str) -> str:
 
 
 PORT_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
-
-PRICE_VALIDATOR = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 
 MANUAL_ENTRY = "manual"
 

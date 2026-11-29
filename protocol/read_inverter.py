@@ -31,12 +31,12 @@ DEFAULT_PORT = 14889
 
 EMETER = {0: "none", 1: "single_phase", 3: "three_phase"}
 PHASE = {0: "not_set", 1: "A", 2: "B", 3: "C"}
-EMETER_DE = {
-    "none": "kein Zähler",
-    "single_phase": "einphasig",
-    "three_phase": "dreiphasig",
+EMETER_LABEL = {
+    "none": "none",
+    "single_phase": "single-phase",
+    "three_phase": "three-phase",
 }
-PHASE_DE = {"not_set": "nicht gesetzt", "A": "Phase A", "B": "Phase B", "C": "Phase C"}
+PHASE_LABEL = {"not_set": "not set", "A": "phase A", "B": "phase B", "C": "phase C"}
 
 
 def load_integration():
@@ -265,66 +265,66 @@ def build_report(mods, *, ip: str, port: int, serial: str, identity: dict | None
 
 
 def print_report(report: dict, *, raw: bool) -> None:
-    print(f"Wechselrichter {report['ip']}:{report['port']}")
-    print(f"Seriennummer: {report['serial_number']}")
+    print(f"Inverter {report['ip']}:{report['port']}")
+    print(f"Serial number: {report['serial_number']}")
     if report.get("mac"):
         print(f"MAC: {report['mac']}")
     if report.get("discovery_source"):
-        print(f"Gefunden über: {report['discovery_source']}")
+        print(f"Found via: {report['discovery_source']}")
     print(f"Firmware: {report['firmware'] or '—'}")
-    print(f"Modell: {report['model']}")
-    print(f"Nennleistung: {report['rated_watts']} W")
-    print(f"Eingänge im Rahmen: {report['panels']}")
+    print(f"Model: {report['model']}")
+    print(f"Rated power: {report['rated_watts']} W")
+    print(f"Inputs in the frame: {report['panels']}")
     frame = report["data_frame"]
     print(
-        f"Datenrahmen: {frame['length']} Byte, Steuerung {frame['control_hex']}, "
-        f"Prüfsumme {'ok' if frame['checksum_ok'] else 'fehlerhaft'}"
+        f"Data frame: {frame['length']} bytes, control {frame['control_hex']}, "
+        f"checksum {'ok' if frame['checksum_ok'] else 'bad'}"
     )
     emeter = report.get("emeter_type")
     phase = report.get("phase")
     print(
-        "Energiezähler: "
-        + (f"{EMETER_DE.get(emeter, emeter)} ({report['emeter_raw']})" if emeter else "—")
+        "Energy meter: "
+        + (f"{EMETER_LABEL.get(emeter, emeter)} ({report['emeter_raw']})" if emeter else "—")
     )
     print(
-        "Phase: " + (f"{PHASE_DE.get(phase, phase)} ({report['phase_raw']})" if phase else "—")
+        "Phase: " + (f"{PHASE_LABEL.get(phase, phase)} ({report['phase_raw']})" if phase else "—")
     )
     backfeed = report.get("anti_backfeed_enabled")
-    print("Rückspeisesperre: " + ("an" if backfeed else "aus" if backfeed is False else "—"))
-    print(f"Summe Leistung: {report['total_power_w']} W")
-    print(f"Summe Energie (Zählerstand): {report['total_energy_kwh']} kWh")
+    print("Anti-backfeed: " + ("on" if backfeed else "off" if backfeed is False else "—"))
+    print(f"Total power: {report['total_power_w']} W")
+    print(f"Total energy (meter): {report['total_energy_kwh']} kWh")
     for row in report["inputs"]:
-        print(f"Eingang {row['input']}")
-        print(f"  Modul-SN: {row['mi_sn']}")
-        print(f"  DC-Spannung: {row['input_voltage_v']} V")
-        print(f"  Leistung: {row['power_w']} W")
-        print(f"  Energie: {row['energy_kwh']} kWh")
-        print(f"  Temperatur: {row['temperature_c']} °C")
-        print(f"  Netzspannung: {row['grid_voltage_v']} V")
-        print(f"  Frequenz: {row['frequency_hz']} Hz")
+        print(f"Input {row['input']}")
+        print(f"  Module SN: {row['mi_sn']}")
+        print(f"  DC voltage: {row['input_voltage_v']} V")
+        print(f"  Power: {row['power_w']} W")
+        print(f"  Energy: {row['energy_kwh']} kWh")
+        print(f"  Temperature: {row['temperature_c']} °C")
+        print(f"  Grid voltage: {row['grid_voltage_v']} V")
+        print(f"  Frequency: {row['frequency_hz']} Hz")
     if report["power_limit_w"] is None:
-        print("Leistungsbegrenzung: keine Antwort auf die Statusabfrage")
+        print("Power limit: no reply to the status request")
     else:
         code = report["power_limit_code"]
-        print(f"Leistungsbegrenzung: {report['power_limit_w']} W (Code 0x{code:02X})")
+        print(f"Power limit: {report['power_limit_w']} W (code 0x{code:02X})")
     if raw:
-        print(f"Kopfbytes 10–16: {report['header_bytes_10_to_16']}")
-        print(f"Datenrahmen hex: {frame['hex']}")
+        print(f"Header bytes 10–16: {report['header_bytes_10_to_16']}")
+        print(f"Data frame hex: {frame['hex']}")
         status = report.get("status_frame")
         if status:
-            print(f"Statusrahmen hex: {status['hex']}")
+            print(f"Status frame hex: {status['hex']}")
 
 
 def print_identity_list(devices: list[dict]) -> None:
     if not devices:
-        print("Kein Wechselrichter geantwortet.")
+        print("No inverter answered.")
         return
     for device in devices:
         serial = device.get("serial_number")
         mac = pretty_mac(device.get("mac"))
         print(
             f"{device.get('ip')}  SN {serial}  "
-            f"MAC {mac or '—'}  Quelle {device.get('source')}"
+            f"MAC {mac or '—'}  source {device.get('source')}"
         )
 
 
@@ -332,15 +332,17 @@ async def resolve_serial(mods, ip: str, serial: str | None, timeout: float) -> t
     if serial:
         normal = normal_sn(serial)
         if not normal:
-            raise SystemExit("Die Seriennummer muss genau 8 Hex-Zeichen haben, zum Beispiel 30852268.")
+            raise SystemExit(
+                "The serial number must be exactly 8 hex characters, for example 30852268."
+            )
         return normal, None
-    print(f"Frage {ip} nach der Seriennummer …", file=sys.stderr)
+    print(f"Asking {ip} for the serial number …", file=sys.stderr)
     devices = await udp_query(mods["discovery"], ip, timeout)
     found = pick_serial(devices)
     if not found:
         raise SystemExit(
-            "Keine Seriennummer bekommen. UDP 48899/48889 hat nicht geantwortet. "
-            "Mit --sn die 8-stellige ID aus der Integration übergeben."
+            "No serial number. UDP 48899/48889 did not answer. "
+            "Pass the 8-character id from the integration with --sn."
         )
     identity = next(item for item in devices if normal_sn(item.get("serial_number")) == found)
     return found, identity
@@ -352,8 +354,8 @@ async def read_once(mods, args) -> int:
     command = mods["command"]
     request = protocol.build_inverter_request(serial)
     if not request:
-        raise SystemExit("Datenanfrage konnte nicht gebaut werden.")
-    print(f"Lese Daten von {args.ip}:{args.port} (SN {serial}) …", file=sys.stderr)
+        raise SystemExit("Could not build the data request.")
+    print(f"Reading data from {args.ip}:{args.port} (SN {serial}) …", file=sys.stderr)
     data_frame = await command.exchange(
         args.ip,
         args.port,
@@ -365,12 +367,14 @@ async def read_once(mods, args) -> int:
         retry_delay=1,
     )
     if not data_frame:
-        raise SystemExit("Keine Datenantwort (0x1051). Der Wechselrichter hat auf 0x1077 nicht geantwortet.")
+        raise SystemExit(
+            "No data reply (0x1051). The inverter did not answer 0x1077."
+        )
     status_frame = None
     if not args.no_limit:
         print(
-            "Lese die Leistungsbegrenzung. Das kommt nur auf einem Teil der Verbindungen, "
-            "deshalb mehrere Versuche …",
+            "Reading the power limit. Only some connections answer, "
+            "so this tries more than once …",
             file=sys.stderr,
         )
         status_request = protocol.build_inverter_status_request(serial)
@@ -422,8 +426,8 @@ async def watch(mods, args) -> int:
             yield data
 
     print(
-        f"Dauerabfrage {args.ip}:{args.port} (SN {serial}), Intervall {args.interval} s. "
-        "Beenden mit Strg+C.",
+        f"Watching {args.ip}:{args.port} (SN {serial}), interval {args.interval} s. "
+        "Stop with Ctrl+C.",
         file=sys.stderr,
     )
     try:
@@ -462,22 +466,22 @@ def show_frames(mods, args) -> int:
     """Print the request frames for one serial. Nothing is sent."""
     serial = normal_sn(args.sn)
     if not serial:
-        raise SystemExit("Die Seriennummer muss genau 8 Hex-Zeichen haben.")
+        raise SystemExit("The serial number must be exactly 8 hex characters.")
     protocol = mods["protocol"]
     specs = (
-        ("Datenanfrage 0x1077", protocol.build_inverter_request(serial)),
-        ("Statusanfrage 0x1041", protocol.build_inverter_status_request(serial)),
-        ("Ende der Dauerverbindung 0x1041", protocol.build_inverter_break_command(serial)),
+        ("Data request 0x1077", protocol.build_inverter_request(serial)),
+        ("Status request 0x1041", protocol.build_inverter_status_request(serial)),
+        ("End of the live connection 0x1041", protocol.build_inverter_break_command(serial)),
     )
     for title, frame in specs:
         if not frame:
-            raise SystemExit(f"{title} konnte nicht gebaut werden.")
+            raise SystemExit(f"Could not build {title}.")
         print(title)
-        print(f"  binär {len(frame)} Byte: {frame.hex()}")
-        print(f"  ASCII-Hex auf der Leitung (Einmalabfrage): {protocol.encode_tx(frame).decode('ascii')}")
-        print(f"  Prüfsumme Byte: 0x{frame[-2]:02X}, Ende: 0x{frame[-1]:02X}")
-    print("Die Dauerabfrage der Integration sendet den Datenrahmen binär, nicht als ASCII-Hex.")
-    print("0x1137 (Leistungsbegrenzung schreiben) wird von diesem Skript nicht gebaut.")
+        print(f"  binary {len(frame)} bytes: {frame.hex()}")
+        print(f"  ASCII hex on the wire (one-shot): {protocol.encode_tx(frame).decode('ascii')}")
+        print(f"  Checksum byte: 0x{frame[-2]:02X}, end: 0x{frame[-1]:02X}")
+    print("The integration's live poll sends the data frame as binary, not as ASCII hex.")
+    print("This script does not build 0x1137 (write power limit).")
     return 0
 
 
@@ -497,39 +501,39 @@ async def discover(mods, args) -> int:
 
 def parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--timeout", type=float, default=3.0, help="Wartezeit für UDP, in Sekunden")
-    common.add_argument("--json", action="store_true", help="Maschinenlesbare Ausgabe")
+    common.add_argument("--timeout", type=float, default=3.0, help="UDP wait, in seconds")
+    common.add_argument("--json", action="store_true", help="Machine-readable output")
 
     tool = argparse.ArgumentParser(
-        description="Envertech-Wechselrichter im LAN suchen und auslesen. Schreibt keine Leistungsbegrenzung."
+        description="Find and read an Envertech inverter on the LAN. Does not write a power limit."
     )
     sub = tool.add_subparsers(dest="command", required=True)
 
-    frames = sub.add_parser("frame", help="Anfragerahmen nur anzeigen, nichts senden")
-    frames.add_argument("--sn", required=True, help="8-stellige Hex-ID")
+    frames = sub.add_parser("frame", help="Print request frames only. Nothing is sent.")
+    frames.add_argument("--sn", required=True, help="8-character hex id")
     frames.set_defaults(func=lambda mods, args: show_frames(mods, args))
 
-    found = sub.add_parser("discover", parents=[common], help="UDP-Suche nach Wechselrichtern")
+    found = sub.add_parser("discover", parents=[common], help="UDP search for inverters")
     found.set_defaults(func=discover)
 
-    read = sub.add_parser("read", parents=[common], help="Einen Datenrahmen und die Leistungsbegrenzung lesen")
-    read.add_argument("--ip", required=True, help="IP-Adresse des Wechselrichters")
-    read.add_argument("--sn", help="8-stellige Hex-ID. Sonst wird sie per UDP geholt.")
-    read.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP-Port, Vorgabe 14889")
-    read.add_argument("--raw", action="store_true", help="Rahmen als Hex ausgeben")
+    read = sub.add_parser("read", parents=[common], help="Read one data frame and the power limit")
+    read.add_argument("--ip", required=True, help="IP address of the inverter")
+    read.add_argument("--sn", help="8-character hex id. Otherwise it is read over UDP.")
+    read.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP port, default 14889")
+    read.add_argument("--raw", action="store_true", help="Print the frames as hex")
     read.add_argument(
         "--no-limit",
         action="store_true",
-        help="Die separate Statusabfrage der Leistungsbegrenzung weglassen",
+        help="Skip the separate power-limit status read",
     )
     read.set_defaults(func=read_once)
 
-    live = sub.add_parser("watch", parents=[common], help="Dieselbe Dauerabfrage wie die Integration")
+    live = sub.add_parser("watch", parents=[common], help="The same live poll the integration uses")
     live.add_argument("--ip", required=True)
     live.add_argument("--sn")
     live.add_argument("--port", type=int, default=DEFAULT_PORT)
-    live.add_argument("--interval", type=float, default=5.0, help="Abstand zwischen zwei Datenanfragen")
-    live.add_argument("--count", type=int, default=0, help="Nach so vielen Rahmen aufhören. 0 heißt bis Strg+C.")
+    live.add_argument("--interval", type=float, default=5.0, help="Seconds between data requests")
+    live.add_argument("--count", type=int, default=0, help="Stop after this many frames. 0 means until Ctrl+C.")
     live.set_defaults(func=watch)
     return tool
 

@@ -17,13 +17,6 @@
           "unique_id": "Seriennummer",
           "port": "TCP-Port"
         }
-      },
-      "init": {
-        "title": "Envertech Local Optionen",
-        "data": {
-          "poll_interval": "Abfrageintervall (Sekunden)",
-          "price_per_kwh": "Strompreis (pro kWh)"
-        }
       }
     },
     "error": {
@@ -35,10 +28,33 @@
       "already_configured": "Dieser Wechselrichter ist bereits eingerichtet"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Envertech Local",
+        "description": "Gilt sofort für diesen Wechselrichter.",
+        "data": {
+          "poll_interval": "Abfrageintervall",
+          "price_per_kwh": "Strompreis"
+        },
+        "data_description": {
+          "poll_interval": "Wie oft die Live-Werte gelesen werden.",
+          "price_per_kwh": "Preis pro kWh. Die Währung kommt von Home Assistant."
+        }
+      }
+    }
+  },
   "selector": {
     "discovered_inverter": {
       "options": {
         "manual": "Manuell eintragen"
+      }
+    },
+    "poll_interval": {
+      "options": {
+        "5": "Alle 5 Sekunden",
+        "10": "Alle 10 Sekunden",
+        "30": "Alle 30 Sekunden"
       }
     }
   },
