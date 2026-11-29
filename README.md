@@ -323,10 +323,6 @@ Bug reports, ideas and pull requests are welcome:
 - ✅ Run the unit tests locally with `pip install pytest && pytest -q`. They do not need Home Assistant. GitHub Actions runs the HACS and hassfest checks on every push and pull request. The unit tests stay local.
 - ⭐ Star the repository if you find it useful
 
-## 🙏 Credits & license
-
-- Original integration: [Kaiserdragon2/Envertech_local](https://github.com/Kaiserdragon2/Envertech_local), and the [`envertech-local`](https://pypi.org/project/envertech-local/) protocol library whose frame format and scaling factors this integration reimplements without third-party dependencies
-- Maintenance and development: **JimmyBones** ([@JImmyB0nes](https://github.com/JImmyB0nes))
-- Polish translation: [@vaGpl](https://github.com/vaGpl)
+## license
 
 Released under the [MIT License](LICENSE).
