@@ -44,6 +44,9 @@ const EVT2000SE_FIRMWARE = "164/125";
 const PANEL_WATTS = 500;
 
 // Same families as power.py: serial[0] + serial[2]. The last step is the rating.
+// This is only a fallback: whenever the inverter entity is reachable, the
+// rating is read from its "rated_power" attribute instead, so a new hardware
+// family added to power.py cannot leave the card showing a wrong cap.
 const LIMIT_PROFILES = {
   "34": [150, 200, 300, 350, 360, 400],
   "35": [300, 400, 600, 700, 720, 800],
@@ -569,6 +572,21 @@ function inverterWatts(serial, firmware) {
   return firmware === EVT1000_FIRMWARE ? EVT1000_WATTS : INVERTER_WATTS;
 }
 
+function ratedPowerOf(hass, device) {
+  const entity = device && device.map && device.map.max_power;
+  const state = entity && hass && hass.states ? hass.states[entity] : null;
+  const value = state && state.attributes ? state.attributes.rated_power : null;
+  return Number.isFinite(value) ? Number(value) : null;
+}
+
+function deviceRatedWatts(hass, device) {
+  const published = ratedPowerOf(hass, device);
+  if (published !== null) {
+    return published;
+  }
+  return inverterWatts(device && device.serial, firmwareOf(hass, device));
+}
+
 function inverterModel(serial, firmware, registryModel) {
   const named = PROFILE_MODELS[profileKey(serial)];
   if (named) {
@@ -598,7 +616,7 @@ function firmwareOf(hass, device) {
 function ratedWatts(inverters, hass) {
   if (Array.isArray(inverters)) {
     return inverters.reduce(
-      (sum, device) => sum + inverterWatts(device && device.serial, firmwareOf(hass, device)),
+      (sum, device) => sum + deviceRatedWatts(hass, device),
       0
     );
   }
@@ -1639,7 +1657,7 @@ class EnvertechInverterCard extends HTMLElement {
       }
     }
     const gaugeCap = overview ? ratedWatts(devices, hass) : num(hass.states[map.max_power]);
-    const ratedCap = overview || !device ? gaugeCap : inverterWatts(device.serial, firmwareOf(hass, device));
+    const ratedCap = overview || !device ? gaugeCap : deviceRatedWatts(hass, device);
     const width = power === null || !gaugeCap ? 0 : Math.max(0, Math.min(100, (power / gaugeCap) * 100));
     const needle = this.shadowRoot.querySelector("[data-slot='needle']");
     if (needle) {
@@ -1727,7 +1745,7 @@ class EnvertechInverterCard extends HTMLElement {
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(hass.states[item.map.total_power]);
         if (bar) {
-          bar.style.width = `${shareWidth(value, inverterWatts(item.serial, firmwareOf(hass, item)))}%`;
+          bar.style.width = `${shareWidth(value, deviceRatedWatts(hass, item))}%`;
         }
         const button = bar && bar.closest(".src");
         if (button) {

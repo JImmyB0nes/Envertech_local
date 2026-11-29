@@ -46,8 +46,8 @@ from .panels import (
     panel_sensor_keys_from_unique_ids,
     panel_value,
 )
-from .period_energy import compute_period_energy, restored_offset
-from .power import device_model
+from .period_energy import compute_period_energy, period_marker_for, restored_offset
+from .power import device_model, rated_watts
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -223,6 +223,17 @@ PEAK_DESCRIPTION = PEAK_TYPES[0]
 
 PERIOD_KEYS = {"energy_daily", "energy_monthly", "energy_yearly"}
 
+
+def _is_cumulative(description: SensorEntityDescription) -> bool:
+    """True for counters that only ever move forward.
+
+    A counter does not become wrong when the inverter stops answering. It keeps
+    the last value it reported, and that is what the user expects to read at
+    night. Instantaneous values (power, voltage, temperature) are not
+    cumulative and are correctly marked unavailable instead.
+    """
+    return description.state_class == SensorStateClass.TOTAL_INCREASING
+
 PANEL_KEYS = tuple(description.key for description in SENSOR_TYPES)
 PANEL_DESCRIPTIONS = {description.key: description for description in SENSOR_TYPES}
 
@@ -264,14 +275,22 @@ class InverterSensor(CoordinatorEntity[InverterSocketCoordinator], SensorEntity)
             self._attr_translation_placeholders = {"index": str(module_index + 1)}
         else:
             self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_{description.key}"
+        self._retained_value: float | None = None
 
     @property
     def native_value(self):
         if self._module_index is not None:
-            return panel_value(
+            value = panel_value(
                 self.coordinator.data, self._module_index, self.entity_description.key
             )
-        return self.coordinator.data.get(self.entity_description.key)
+        else:
+            value = self.coordinator.data.get(self.entity_description.key)
+        if not _is_cumulative(self.entity_description):
+            return value
+        if value is None:
+            return self._retained_value
+        self._retained_value = value
+        return value
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -289,7 +308,12 @@ class InverterSensor(CoordinatorEntity[InverterSocketCoordinator], SensorEntity)
 
     @property
     def available(self) -> bool:
-        return self.coordinator.connected and self.coordinator.last_update_success
+        if self.coordinator.connected and self.coordinator.last_update_success:
+            return True
+        return (
+            _is_cumulative(self.entity_description)
+            and self._retained_value is not None
+        )
 
 
 class InverterPeriodEnergySensor(
@@ -313,6 +337,7 @@ class InverterPeriodEnergySensor(
         self._last_reset: datetime | None = None
         self._low_reads = 0
         self._last_value: float | None = None
+        self._computed_revision: int | None = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -334,28 +359,51 @@ class InverterPeriodEnergySensor(
         except (TypeError, ValueError):
             self._last_value = None
 
+    def _recompute(self) -> None:
+        """Fold one lifetime reading into the period value.
+
+        Called once per new sample rather than on every state read. The
+        rollback streak is what decides whether a low reading is a counter
+        reset, so reading it twice from the same sample must not move it.
+        An absent reading (offline inverter, dropped panel) changes nothing:
+        the period value stays what it was, and the period offset is never
+        re-anchored from a value that is not current.
+        """
+        current_total = self.coordinator.data.get("total_energy")
+        revision = getattr(self.coordinator, "data_revision", None)
+        fresh = current_total is not None and (revision is None or revision != self._computed_revision)
+        if fresh:
+            self._computed_revision = revision
+            value, self._offset, self._period_marker, reset, self._low_reads = (
+                compute_period_energy(
+                    key=self.entity_description.key,
+                    current_total=float(current_total),
+                    offset=self._offset,
+                    marker=self._period_marker,
+                    now=dt_util.now(),
+                    low_reads=self._low_reads,
+                )
+            )
+            if reset is not None:
+                self._last_reset = reset
+            if value is not None:
+                self._last_value = value
+            return
+
+        # Nothing new to fold in. Holding the last value is right for a counter,
+        # but not across midnight: yesterday's figure is not today's. The period
+        # marker is deliberately left untouched so the first real sample
+        # re-anchors the offset instead of carrying yesterday's into today.
+        if self._period_marker is not None and (
+            period_marker_for(self.entity_description.key, dt_util.now())
+            != self._period_marker
+        ):
+            self._last_value = 0.0
+
     @property
     def native_value(self) -> float | None:
-        current_total = self.coordinator.data.get("total_energy")
-        if current_total is None:
-            return None
-
-        value, self._offset, self._period_marker, reset, self._low_reads = (
-            compute_period_energy(
-                key=self.entity_description.key,
-                current_total=float(current_total),
-                offset=self._offset,
-                marker=self._period_marker,
-                now=dt_util.now(),
-                low_reads=self._low_reads,
-            )
-        )
-        if reset is not None:
-            self._last_reset = reset
-        if value is None:
-            return self._last_value
-        self._last_value = value
-        return value
+        self._recompute()
+        return self._last_value
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -373,7 +421,9 @@ class InverterPeriodEnergySensor(
 
     @property
     def available(self) -> bool:
-        return self.coordinator.connected and self.coordinator.last_update_success
+        if self.coordinator.connected and self.coordinator.last_update_success:
+            return True
+        return self._last_value is not None
 
 
 class InverterPeakPowerSensor(
@@ -475,6 +525,7 @@ class InverterEarningsSensor(
         self._last_reset: datetime | None = None
         self._low_reads = 0
         self._last_value: float | None = None
+        self._computed_revision: int | None = None
 
     async def async_added_to_hass(self) -> None:
         """Keep the daily earnings offset across restarts."""
@@ -513,28 +564,41 @@ class InverterEarningsSensor(
     def native_value(self) -> float | None:
         price = price_per_kwh(self.coordinator.price)
         if self.entity_description.key == "earnings_total":
-            return earnings_from_energy(
-                self.coordinator.data.get("total_energy"), price
-            )
-
-        current_total = self.coordinator.data.get("total_energy")
-        if current_total is None:
-            return None
-        energy, self._offset, self._period_marker, reset, self._low_reads = (
-            compute_period_energy(
-                key="energy_daily",
-                current_total=float(current_total),
-                offset=self._offset,
-                marker=self._period_marker,
-                now=dt_util.now(),
-                low_reads=self._low_reads,
-            )
-        )
-        if reset is not None:
-            self._last_reset = reset
-        if energy is None:
+            total = self.coordinator.data.get("total_energy")
+            if total is None:
+                return self._last_value
+            self._last_value = earnings_from_energy(total, price)
             return self._last_value
-        self._last_value = earnings_from_energy(energy, price)
+
+        # The daily figure is derived, so it is folded in once per packet like
+        # the period energy sensors. A quiet inverter leaves it standing rather
+        # than dropping it out of the overview.
+        current_total = self.coordinator.data.get("total_energy")
+        revision = getattr(self.coordinator, "data_revision", None)
+        if current_total is not None and (
+            revision is None or revision != self._computed_revision
+        ):
+            self._computed_revision = revision
+            energy, self._offset, self._period_marker, reset, self._low_reads = (
+                compute_period_energy(
+                    key="energy_daily",
+                    current_total=float(current_total),
+                    offset=self._offset,
+                    marker=self._period_marker,
+                    now=dt_util.now(),
+                    low_reads=self._low_reads,
+                )
+            )
+            if reset is not None:
+                self._last_reset = reset
+            if energy is not None:
+                self._last_value = earnings_from_energy(energy, price)
+        elif self._period_marker is not None and (
+            period_marker_for("energy_daily", dt_util.now()) != self._period_marker
+        ):
+            # Same rule as the period energy sensors: yesterday's earnings are
+            # not today's, so a held value is cleared when the day turns over.
+            self._last_value = 0.0
         return self._last_value
 
     @property
@@ -553,7 +617,9 @@ class InverterEarningsSensor(
 
     @property
     def available(self) -> bool:
-        return self.coordinator.connected and self.coordinator.last_update_success
+        if self.coordinator.connected and self.coordinator.last_update_success:
+            return True
+        return self._last_value is not None
 
 
 class InverterLimitSensor(InverterSensor):
@@ -562,7 +628,23 @@ class InverterLimitSensor(InverterSensor):
     The limit is a property of the inverter itself (status frame ``0x1006``),
     so it is exposed read-only here and changed through the select entity. The
     percentage says how close the current power is to that cap.
+
+    The hardware rating is published as ``rated_power`` next to the cap. The
+    card needs it for the share-of-rated bars and would otherwise have to keep
+    a copy of the serial tables, which drift apart the moment a new family is
+    added to one side only.
     """
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        if self.entity_description.key != "max_power":
+            return {}
+        version = self.coordinator.data.get("firmware_version")
+        return {
+            "rated_power": rated_watts(
+                version if isinstance(version, str) else None, self.coordinator.sn
+            )
+        }
 
     @property
     def native_value(self) -> float | None:

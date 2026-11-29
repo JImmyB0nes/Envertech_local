@@ -276,7 +276,7 @@ Update to the latest version. If it still happens, please enable debug logging (
 <details>
 <summary><strong>Sensors are <code>unavailable</code> at night</strong></summary>
 
-Micro-inverters are powered by the panels, so they switch off when there is no sunlight. The sensors become `unavailable` while the inverter is offline and recover on their own in the morning. The energy totals are unaffected.
+Micro-inverters are powered by the panels, so they switch off when there is no sunlight. Instantaneous values (power, voltage, temperature, the day's peak) become `unavailable` while the inverter is offline and recover on their own in the morning. Counters keep the last value they reported, so total, day, month, year and earnings stay readable through the night instead of turning into dashes.
 </details>
 
 <details>

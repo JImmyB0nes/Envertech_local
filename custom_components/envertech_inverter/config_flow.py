@@ -128,11 +128,20 @@ def _normalize_serial(value: object) -> str | None:
     return text.upper()
 
 
+PROBE_ATTEMPTS = 3
+PROBE_CONNECT_TIMEOUT = 3.0
+PROBE_RESPONSE_TIMEOUT = 3.0
+PROBE_RETRY_DELAY = 0.5
+
+
 async def probe_inverter(ip: str, port: int, serial: str) -> bool:
     """True when a fresh status read is answered.
 
-    One short try. On a new socket the status opcode is a read and does not
-    change the power limit.
+    A few short tries rather than one: the status opcode answers on only part
+    of the fresh connections (see :mod:`.command`), so a single quiet attempt
+    would report a working inverter as unreachable. Each attempt opens its own
+    socket, which is what the gateway itself relies on. On a new socket the
+    opcode is a read and does not change the power limit.
     """
     request = build_inverter_status_request(serial)
     if not request:
@@ -144,10 +153,10 @@ async def probe_inverter(ip: str, port: int, serial: str) -> bool:
             request,
             CONTROL_ACK,
             skip_codes=(CONTROL_DATA_RESPONSE,),
-            connect_timeout=3.0,
-            response_timeout=3.0,
-            retries=1,
-            retry_delay=0.0,
+            connect_timeout=PROBE_CONNECT_TIMEOUT,
+            response_timeout=PROBE_RESPONSE_TIMEOUT,
+            retries=PROBE_ATTEMPTS,
+            retry_delay=PROBE_RETRY_DELAY,
         )
     except Exception:
         _LOGGER.debug("Inverter probe failed for %s:%s", ip, port, exc_info=True)
