@@ -13,6 +13,7 @@
   <a href="https://github.com/JImmyB0nes/Envertech_local/releases/latest"><img src="https://img.shields.io/github/v/release/JImmyB0nes/Envertech_local?sort=semver" alt="Latest release"></a>
   <a href="https://github.com/JImmyB0nes/Envertech_local/releases/latest/download/envertech_inverter.zip"><img src="https://img.shields.io/github/downloads/JImmyB0nes/Envertech_local/total?color=green" alt="Downloads"></a>
   <a href="https://git.jimmybones.de/jimmybones/Envertech_local"><img src="https://img.shields.io/badge/mirror-forgejo-blue?logo=forgejo" alt="Forgejo mirror"></a>
+  <img src="https://komarev.com/ghpvc/?username=JImmyB0nes&repo=Envertech_local&label=README%20views&color=007ec6&style=flat" alt="README views">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/JImmyB0nes/Envertech_local" alt="License: MIT"></a>
 </p>
 
