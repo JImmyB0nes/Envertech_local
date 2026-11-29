@@ -72,6 +72,10 @@ def test_checksum_is_additive_with_salt() -> None:
     assert protocol.check_cs(bytearray([1, 2, 3])) == (6 + 85) & 0xFF
 
 
+def test_tx_encoding_is_uppercase_ascii_hex() -> None:
+    assert protocol.encode_tx(bytes([0x68, 0x00, 0x16, 0x0A])) == b"6800160A"
+
+
 def test_invalid_input_yields_empty_frame_instead_of_raising() -> None:
     assert protocol.build_inverter_request("1234567") == b""
     assert protocol.build_inverter_request("ZZZZZZZZ") == b""

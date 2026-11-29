@@ -1,4 +1,4 @@
-"""Unit tests for the frame framer ``split_frames`` (Home Assistant free).
+"""Unit tests for the command socket (Home Assistant free).
 
 The command socket reads raw bytes that may be a whole frame, several frames,
 a partial tail or garbage. The framer has to find frame boundaries purely from
@@ -12,6 +12,8 @@ dependency.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 from tests._loader import load
 
@@ -109,3 +111,63 @@ def test_just_below_minimum_is_resynced() -> None:
     bad[1] = 0x00
     bad[2] = _MIN - 1
     assert cmd.split_frames(bytes(bad)) == ([], b"")
+
+
+class _Reader:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self._sent = False
+
+    async def read(self, _size: int) -> bytes:
+        if self._sent:
+            return b""
+        self._sent = True
+        return self._payload
+
+
+class _Writer:
+    def __init__(self, sent: list[bytes]) -> None:
+        self._sent = sent
+
+    def write(self, data: bytes) -> None:
+        self._sent.append(bytes(data))
+
+    async def drain(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+    async def wait_closed(self) -> None:
+        return None
+
+
+def test_exchange_sends_ascii_hex_and_retries_a_quiet_socket() -> None:
+    """A fresh status socket often stays silent. That must not be the last try."""
+    good = frame(16, control=0x1006)
+    request = bytes.fromhex("68001668104112345678")
+    opens = {"n": 0}
+    sent: list[bytes] = []
+
+    async def open_connection(_ip: str, _port: int):
+        opens["n"] += 1
+        payload = b"" if opens["n"] == 1 else good
+        return _Reader(payload), _Writer(sent)
+
+    async def run() -> bytes | None:
+        return await cmd.exchange(
+            "127.0.0.1",
+            1,
+            request,
+            0x1006,
+            retries=3,
+            retry_delay=0,
+            response_timeout=0.2,
+            connect_timeout=0.2,
+            open_connection=open_connection,
+        )
+
+    assert asyncio.run(run()) == good
+    assert opens["n"] == 2
+    encoded = request.hex().upper().encode("ascii")
+    assert sent == [encoded, encoded]

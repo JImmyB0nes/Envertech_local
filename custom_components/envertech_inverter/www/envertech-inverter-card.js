@@ -37,6 +37,9 @@ const REMEMBER_KEYS = new Set([
 
 const DAILY_KEYS = new Set(["energy_daily", "earnings_today", "peak_power_daily"]);
 
+const INVERTER_WATTS = 2000;
+const PANEL_WATTS = 500;
+
 const PANEL_COLORS = [
   "#3d8bfd",
   "#2f9e44",
@@ -363,6 +366,18 @@ function localMidnight() {
   return start.getTime();
 }
 
+function shareWidth(value, full) {
+  if (!Number.isFinite(value) || value <= 0 || !(full > 0)) {
+    return 0;
+  }
+  return Math.min(100, (value / full) * 100);
+}
+
+function ratedWatts(inverters) {
+  const count = Number.isFinite(inverters) && inverters > 0 ? inverters : 0;
+  return count * INVERTER_WATTS;
+}
+
 function firstEntity(devices, key) {
   for (const device of devices) {
     if (device.map[key]) {
@@ -611,6 +626,7 @@ function multiChart(series, lang) {
         name: item.name,
         color: item.color,
         points: item.points,
+        panelIndex: item.panelIndex,
       })),
     },
   };
@@ -899,9 +915,9 @@ class EnvertechInverterCard extends HTMLElement {
     if (!view || view.overview || !view.device || !this._sparkMeta || !this._sparkMeta.series) {
       return;
     }
-    this._sparkMeta.series.forEach((item, index) => {
-      if (index > 0) {
-        item.name = this._inputName(view.device, index - 1);
+    this._sparkMeta.series.forEach((item) => {
+      if (item.panelIndex !== undefined) {
+        item.name = this._inputName(view.device, item.panelIndex);
       }
     });
     this._legend = this._sparkMeta.series
@@ -1235,7 +1251,7 @@ class EnvertechInverterCard extends HTMLElement {
         pill.classList.toggle("mix", false);
       }
     }
-    const cap = overview ? this._sum(devices, "max_power") : num(hass.states[map.max_power]);
+    const cap = overview ? ratedWatts(devices.length) : num(hass.states[map.max_power]);
     const width = power === null || !cap ? 0 : Math.max(0, Math.min(100, (power / cap) * 100));
     const needle = this.shadowRoot.querySelector("[data-slot='needle']");
     if (needle) {
@@ -1248,7 +1264,10 @@ class EnvertechInverterCard extends HTMLElement {
     if (sinkButton) {
       sinkButton.dataset.entity = overview ? "" : map.total_power || "";
     }
-    this._setText("gmax", overview ? formatLike(hass, firstEntity(devices, "max_power"), cap) : pretty(hass, map.max_power));
+    this._setText(
+      "gmax",
+      overview ? formatLike(hass, firstEntity(devices, "total_power"), cap) : pretty(hass, map.max_power)
+    );
     if (overview) {
       const pct = power === null || !cap ? null : Math.max(0, Math.min(100, (power / cap) * 100));
       const load = pct === null ? "—" : formatLike(hass, firstEntity(devices, "power_percentage"), pct);
@@ -1298,14 +1317,13 @@ class EnvertechInverterCard extends HTMLElement {
       badge.dataset.entity = overview ? "" : map.energy_daily || "";
     }
     if (overview) {
-      const maxSource = Math.max(1, ...devices.map((item) => num(hass.states[item.map.total_power]) || 0));
       devices.forEach((item, index) => {
         this._setText(`plabel-${index}`, item.name);
         this._setText(`power-${index}`, pretty(hass, item.map.total_power));
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(hass.states[item.map.total_power]);
         if (bar) {
-          bar.style.width = `${value > 0 ? Math.max(8, (value / maxSource) * 100) : 0}%`;
+          bar.style.width = `${shareWidth(value, INVERTER_WATTS)}%`;
         }
         const button = bar && bar.closest(".src");
         if (button) {
@@ -1313,7 +1331,6 @@ class EnvertechInverterCard extends HTMLElement {
         }
       });
     } else {
-      const maxPanel = Math.max(1, ...device.panels.map((panel) => num(hass.states[panel.power]) || 0));
       device.panels.forEach((panel, index) => {
         const state = hass.states[panel.power];
         const label = this._inputName(device, index);
@@ -1324,7 +1341,7 @@ class EnvertechInverterCard extends HTMLElement {
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(state);
         if (bar) {
-          bar.style.width = `${value > 0 ? Math.max(8, (value / maxPanel) * 100) : 0}%`;
+          bar.style.width = `${shareWidth(value, PANEL_WATTS)}%`;
         }
         const button = bar && bar.closest(".src");
         if (button) {
@@ -1634,6 +1651,7 @@ class EnvertechInverterCard extends HTMLElement {
                 color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
                 wide: index === 0,
                 name: index === 0 ? t(hass, "total") : this._inputName(view.device, index - 1),
+                panelIndex: index === 0 ? undefined : index - 1,
                 points: thin(full[index], 160),
               }));
             }

@@ -32,6 +32,16 @@ def check_cs(byte_array: bytes | bytearray) -> int:
     return (sum(byte_array) + CHECKSUM_SALT) & 0xFF
 
 
+def encode_tx(frame: bytes) -> bytes:
+    """Encode a command frame for the wire.
+
+    The inverter expects every command as uppercase ASCII hex (``0x68`` goes
+    out as the two characters ``68``) and answers in raw binary. The checksum
+    is part of the binary frame and is calculated before this step.
+    """
+    return frame.hex().upper().encode("ascii")
+
+
 def build_inverter_command(
     current_id_hex: str,
     control_code_int: int,

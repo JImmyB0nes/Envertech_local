@@ -19,6 +19,8 @@ import logging
 from collections.abc import Callable
 from typing import Awaitable
 
+from .protocol import encode_tx
+
 _LOGGER = logging.getLogger(__name__)
 
 _START = 0x68
@@ -84,11 +86,17 @@ async def exchange(
 ) -> bytes | None:
     """Send ``request`` and return the first frame whose control code matches.
 
+    ``request`` is a binary frame. It is written as uppercase ASCII hex, which
+    is the encoding the inverter accepts; the reply stays binary.
+
     Frames whose code is in ``skip_codes`` (unsolicited data or break echoes)
     are ignored and the reader keeps waiting until ``response_timeout``. A
-    connection that dies mid-exchange is retried on a fresh socket, up to
-    ``retries`` attempts. ``None`` is returned when no matching frame arrived,
-    so the caller can surface a soft error rather than an exception.
+    socket that never delivers the expected frame, or a connection that dies
+    mid-exchange, is retried on a fresh socket, up to ``retries`` attempts.
+    The status read in particular answers on only a fraction of fresh
+    connections, so a single quiet attempt must not give up. ``None`` is
+    returned when no matching frame arrived, so the caller can surface a soft
+    error rather than an exception.
     """
     for attempt in range(retries):
         if attempt:
@@ -99,7 +107,7 @@ async def exchange(
             reader, writer = await asyncio.wait_for(
                 open_connection(ip, port), timeout=connect_timeout
             )
-            writer.write(request)
+            writer.write(encode_tx(request))
             await asyncio.wait_for(writer.drain(), timeout=connect_timeout)
             buffer = b""
             loop = asyncio.get_event_loop()
@@ -124,7 +132,6 @@ async def exchange(
                         return frame
                     if code in skip_codes:
                         continue
-            return None
         except (OSError, asyncio.TimeoutError) as err:
             _LOGGER.debug(
                 "Command attempt %d/%d to %s:%s failed: %s",
