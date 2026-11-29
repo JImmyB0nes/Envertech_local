@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.15] - 2026-11-29
+
+### Fixed
+
+- The options dialog opens again. Home Assistant rejects a price step below
+  0.001, so step `0.0001` made the settings page answer 400 Bad Request before
+  the form was sent. The price field now uses step `any` and still accepts a
+  price such as 0.3155.
+- The overview peak no longer sticks to the first sample after midnight. The
+  comparison used the point object instead of its watts.
+- The peak tile no longer stamps a new live peak with an older history time.
+  The clock is the history time when that peak is the number on the tile, and
+  the current time when live power has gone past it.
+- A long inverter name on the overview no longer collides with the model and
+  limit chips. The chips wrap onto their own line.
+
+### Changed
+
+- The README screenshots show the current card, including the model chips and
+  the peak, month and year tiles.
+
 ## [1.5.14] - 2026-11-29
 
 ### Changed
