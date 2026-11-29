@@ -176,6 +176,11 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         if watts is not None:
             self.power_limit = watts
             self.async_update_listeners()
+        elif frame is None:
+            _LOGGER.warning(
+                "Inverter %s did not answer the power-limit status read",
+                self.sn,
+            )
         return self.power_limit
 
     async def async_shutdown(self) -> None:

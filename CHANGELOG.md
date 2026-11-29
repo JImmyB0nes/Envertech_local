@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.8] - 2026-11-29
+
+### Fixed
+
+- Power bars use the rated output instead of the highest live value. Each
+  inverter bar fills against 2000 W, and each input bar against 500 W, so a
+  quiet inverter no longer looks fully loaded. The overview gauge adds 2000 W
+  per inverter: four inverters scale to 8000 W.
+
+## [1.5.7] - 2026-11-29
+
+### Fixed
+
+- The power-limit control stays unavailable on every inverter. The status read
+  went out as raw bytes and gave up after the first quiet connection, so the
+  limit was never learned and the select stayed gray. Commands are now sent as
+  uppercase ASCII hex, and a silent socket is tried again, the same way the
+  working local integration reads the limit.
+
 ## [1.5.6] - 2026-11-29
 
 ### Fixed

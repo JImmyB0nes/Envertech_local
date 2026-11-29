@@ -62,6 +62,29 @@ def test_series_names_follow_the_panel_index() -> None:
     assert result.stdout.strip() == "undefined,0,2"
 
 
+def test_bars_and_gauge_use_the_rated_watts() -> None:
+    """Bars fill against the hardware rating, and the gauge adds one rating per inverter."""
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "const rows = ["
+        "shareWidth(304.92, INVERTER_WATTS).toFixed(2),"
+        "shareWidth(85.36, PANEL_WATTS).toFixed(2),"
+        "shareWidth(0, INVERTER_WATTS),"
+        "shareWidth(2500, INVERTER_WATTS),"
+        "ratedWatts(4),"
+        "ratedWatts(1),"
+        "].join('|');"
+        "console.log(rows);"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "15.25|17.07|0|100|8000|2000"
+
+
 def test_register_card_serves_the_module_once() -> None:
     """Setup adds one static path and one extra module URL."""
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
