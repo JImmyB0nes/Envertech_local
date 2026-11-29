@@ -385,6 +385,14 @@ function livePanels(panels, isLive) {
   return live.length ? live : list;
 }
 
+function rowMate(index, count) {
+  if (!Number.isInteger(index) || index < 0 || index >= count || count < 2) {
+    return null;
+  }
+  const mate = index % 2 === 0 ? index + 1 : index - 1;
+  return mate >= 0 && mate < count ? mate : null;
+}
+
 function monthSoFar(now) {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
@@ -781,6 +789,10 @@ class EnvertechInverterCard extends HTMLElement {
       clearInterval(this._timer);
       this._timer = null;
     }
+    if (this._widthWatch) {
+      this._widthWatch.disconnect();
+      this._widthWatch = null;
+    }
   }
 
   _deviceList() {
@@ -1017,6 +1029,8 @@ class EnvertechInverterCard extends HTMLElement {
       this._paint(view);
     }
     this._fill(view);
+    this._watchWidth();
+    this._pairOpenRows();
   }
 
   _paint(view) {
@@ -1519,6 +1533,49 @@ class EnvertechInverterCard extends HTMLElement {
     }
   }
 
+  _columnCount() {
+    const grid = this.shadowRoot && this.shadowRoot.querySelector(".pcards");
+    if (!grid || typeof getComputedStyle !== "function") {
+      return 1;
+    }
+    return getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+  }
+
+  _watchWidth() {
+    if (this._widthWatch || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    this._widthWatch = new ResizeObserver(() => this._pairOpenRows());
+    this._widthWatch.observe(this);
+  }
+
+  _pairOpenRows() {
+    const articles = [...this.shadowRoot.querySelectorAll(".pcell")];
+    if (this._columnCount() < 2 || !this._openPanels) {
+      return;
+    }
+    let changed = false;
+    articles.forEach((article) => {
+      if (!article.classList.contains("open")) {
+        return;
+      }
+      const mate = rowMate(Number(article.dataset.panel), articles.length);
+      if (mate === null || this._openPanels.has(mate)) {
+        return;
+      }
+      this._openPanels.add(mate);
+      const node = this.shadowRoot.querySelector(`.pcell[data-panel="${mate}"]`);
+      if (node) {
+        this._applyPanel(node, true);
+      }
+      changed = true;
+    });
+    if (changed) {
+      this._syncFoldLabel();
+      this._rememberPanels();
+    }
+  }
+
   _togglePanel(article) {
     if (!article) {
       return;
@@ -1526,12 +1583,20 @@ class EnvertechInverterCard extends HTMLElement {
     const index = Number(article.dataset.panel);
     this._capturePanels();
     const open = !this._openPanels.has(index);
-    if (open) {
-      this._openPanels.add(index);
-    } else {
-      this._openPanels.delete(index);
-    }
-    this._applyPanel(article, open);
+    const count = this.shadowRoot.querySelectorAll(".pcell").length;
+    const mate = this._columnCount() >= 2 ? rowMate(index, count) : null;
+    [index, mate].forEach((item) => {
+      if (item === null) {
+        return;
+      }
+      if (open) {
+        this._openPanels.add(item);
+      } else {
+        this._openPanels.delete(item);
+      }
+      const node = item === index ? article : this.shadowRoot.querySelector(`.pcell[data-panel="${item}"]`);
+      this._applyPanel(node, open);
+    });
     this._syncFoldLabel();
     this._rememberPanels();
   }
