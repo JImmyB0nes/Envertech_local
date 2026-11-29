@@ -36,12 +36,14 @@ def test_series_names_follow_the_panel_index() -> None:
     multiChart only draws series with more than one point, so a panel that was
     offline for most of the day disappears from the result. _nameSeries used to
     re-label by array position, which shifted every later name onto the wrong
-    input. The fix carries the original panel index through the chart metadata.
+    input. The fix carries the hardware panel index through the chart metadata,
+    so a hidden input does not renumber the series that remain.
     """
     text = CARD.read_text(encoding="utf-8")
     head = text[: text.index("class EnvertechInverterCard")]
     assert "panelIndex: item.panelIndex," in text, "multiChart must keep panelIndex"
-    assert "panelIndex: index === 0 ? undefined : index - 1," in text
+    assert "panel.hardwareIndex" in text
+    assert "panelIndex: index === 0 ? undefined : hw," in text
     assert "item.panelIndex !== undefined" in text, "_nameSeries must key off panelIndex"
 
     node = shutil.which("node")
@@ -144,10 +146,11 @@ def test_card_hides_inputs_without_live_power() -> None:
         "const live = new Set([0,1,2,3]);"
         "const shown = livePanels(panels, (panel) => live.has(panel.i));"
         "const offline = livePanels(panels, () => false);"
-        "console.log([shown.map((p) => p.i).join(','), offline.length].join('|'));"
+        "const partial = livePanels(panels, (panel) => panel.i !== 1 && panel.i < 4);"
+        "console.log([shown.map((p) => p.i).join(','), offline.length, partial.map((p) => p.hardwareIndex).join(',')].join('|'));"
     )
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "0,1,2,3|13"
+    assert result.stdout.strip() == "0,1,2,3|13|0,2,3"
 
 
 def test_overview_row_shows_each_power_limit() -> None:
@@ -221,7 +224,7 @@ def test_quiet_row_shows_context_for_peak_month_and_year() -> None:
         return
     for slot in ("peaksub", "monthsub", "yearsub", "peakbar", "monthbar", "yearbar"):
         assert f'data-slot="{slot}"' in text
-    assert "_fillQuiet(hass, overview, devices, map, cap)" in text
+    assert "_fillQuiet(hass, overview, devices, map, ratedCap)" in text
     script = (
         f"{head}\n"
         "const now = new Date(2026, 10, 29, 15, 0, 0);"
@@ -235,10 +238,12 @@ def test_quiet_row_shows_context_for_peak_month_and_year() -> None:
         "const newer = peakMoment(2300, 2240, at, 2300);"
         "const dropped = peakMoment(2300, 2240, at, 800);"
         "const waiting = peakMoment(2240, null, null, 2240);"
-        "console.log(days.join('|') + '|' + peak.v + '|' + clockLabel(peak.t, 'de') + '|' + [same, newer !== null && newer > at, dropped === null, waiting === null].join(','))"
+        "const stale = freshPeak(2240, midnight - 60000, midnight);"
+        "const kept = freshPeak(2240, at, midnight);"
+        "console.log(days.join('|') + '|' + peak.v + '|' + clockLabel(peak.t, 'de') + '|' + [same, newer !== null && newer > at, dropped === null, waiting === null, stale === null, kept && kept.value === 2240].join(','))"
     )
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "29|333|2240|13:12|true,true,true,true"
+    assert result.stdout.strip() == "29|333|2240|13:12|true,true,true,true,true,true"
 
 
 def test_register_card_serves_the_module_once() -> None:

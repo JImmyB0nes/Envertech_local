@@ -46,7 +46,7 @@ from .panels import (
     panel_sensor_keys_from_unique_ids,
     panel_value,
 )
-from .period_energy import compute_period_energy
+from .period_energy import compute_period_energy, restored_offset
 from .power import device_model
 
 _LOGGER = logging.getLogger(__name__)
@@ -187,7 +187,6 @@ LIMIT_TYPES: tuple[SensorEntityDescription, ...] = (
         translation_key="power_percentage",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        device_class=SensorDeviceClass.POWER_FACTOR,
         suggested_display_precision=1,
     ),
 )
@@ -312,6 +311,8 @@ class InverterPeriodEnergySensor(
         self._offset: float | None = None
         self._period_marker: str | None = None
         self._last_reset: datetime | None = None
+        self._low_reads = 0
+        self._last_value: float | None = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -319,7 +320,7 @@ class InverterPeriodEnergySensor(
         if not last_state:
             return
         try:
-            self._offset = float(last_state.attributes.get("offset", 0))
+            self._offset = restored_offset(last_state.attributes.get("offset"))
             self._period_marker = last_state.attributes.get("period_marker")
             reset_str = last_state.attributes.get("last_reset")
             if reset_str:
@@ -328,6 +329,10 @@ class InverterPeriodEnergySensor(
                     self._last_reset = parsed
         except (TypeError, ValueError) as exc:
             _LOGGER.warning("Failed to restore %s: %s", self.entity_id, exc)
+        try:
+            self._last_value = float(last_state.state)
+        except (TypeError, ValueError):
+            self._last_value = None
 
     @property
     def native_value(self) -> float | None:
@@ -335,15 +340,21 @@ class InverterPeriodEnergySensor(
         if current_total is None:
             return None
 
-        value, self._offset, self._period_marker, reset = compute_period_energy(
-            key=self.entity_description.key,
-            current_total=float(current_total),
-            offset=self._offset,
-            marker=self._period_marker,
-            now=dt_util.now(),
+        value, self._offset, self._period_marker, reset, self._low_reads = (
+            compute_period_energy(
+                key=self.entity_description.key,
+                current_total=float(current_total),
+                offset=self._offset,
+                marker=self._period_marker,
+                now=dt_util.now(),
+                low_reads=self._low_reads,
+            )
         )
         if reset is not None:
             self._last_reset = reset
+        if value is None:
+            return self._last_value
+        self._last_value = value
         return value
 
     @property
@@ -462,6 +473,8 @@ class InverterEarningsSensor(
         self._offset: float | None = None
         self._period_marker: str | None = None
         self._last_reset: datetime | None = None
+        self._low_reads = 0
+        self._last_value: float | None = None
 
     async def async_added_to_hass(self) -> None:
         """Keep the daily earnings offset across restarts."""
@@ -470,7 +483,7 @@ class InverterEarningsSensor(
         if not last_state:
             return
         try:
-            self._offset = float(last_state.attributes.get("offset", 0))
+            self._offset = restored_offset(last_state.attributes.get("offset"))
             self._period_marker = last_state.attributes.get("period_marker")
             reset_str = last_state.attributes.get("last_reset")
             if reset_str:
@@ -479,6 +492,10 @@ class InverterEarningsSensor(
                     self._last_reset = parsed
         except (TypeError, ValueError) as exc:
             _LOGGER.warning("Failed to restore %s: %s", self.entity_id, exc)
+        try:
+            self._last_value = float(last_state.state)
+        except (TypeError, ValueError):
+            self._last_value = None
 
     @property
     def native_unit_of_measurement(self) -> str:
@@ -503,16 +520,22 @@ class InverterEarningsSensor(
         current_total = self.coordinator.data.get("total_energy")
         if current_total is None:
             return None
-        energy, self._offset, self._period_marker, reset = compute_period_energy(
-            key="energy_daily",
-            current_total=float(current_total),
-            offset=self._offset,
-            marker=self._period_marker,
-            now=dt_util.now(),
+        energy, self._offset, self._period_marker, reset, self._low_reads = (
+            compute_period_energy(
+                key="energy_daily",
+                current_total=float(current_total),
+                offset=self._offset,
+                marker=self._period_marker,
+                now=dt_util.now(),
+                low_reads=self._low_reads,
+            )
         )
         if reset is not None:
             self._last_reset = reset
-        return earnings_from_energy(energy, price)
+        if energy is None:
+            return self._last_value
+        self._last_value = earnings_from_energy(energy, price)
+        return self._last_value
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -555,7 +578,15 @@ class InverterLimitSensor(InverterSensor):
 
     @property
     def available(self) -> bool:
-        return self.coordinator.power_limit is not None
+        if self.coordinator.power_limit is None:
+            return False
+        if self.entity_description.key == "max_power":
+            return True
+        return (
+            self.coordinator.connected
+            and self.coordinator.last_update_success
+            and self.coordinator.data.get("total_power") is not None
+        )
 
 
 class InverterDiagnosticSensor(InverterSensor):

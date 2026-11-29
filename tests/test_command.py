@@ -26,12 +26,17 @@ _MAX = 2048
 
 def frame(total: int, control: int = 0x1234, fill: bytes = b"\x00") -> bytes:
     """Build a valid frame of ``total`` bytes with a given control code."""
+    protocol = load("protocol")
     body = bytearray([_START, (total >> 8) & 0xFF, total & 0xFF, _START])
     body += control.to_bytes(2, "big")
     body += fill
     while len(body) < total:
         body.append(0x01)
-    return bytes(body[:total])
+    body = body[:total]
+    if total >= 2:
+        body[-1] = protocol.END_BYTE
+        body[-2] = protocol.check_cs(body[:-2])
+    return bytes(body)
 
 
 def test_empty_buffer_returns_nothing() -> None:

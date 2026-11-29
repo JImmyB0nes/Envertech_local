@@ -27,9 +27,22 @@ END_BYTE = 0x16
 CHECKSUM_SALT = 85
 
 
-def check_cs(byte_array: bytes | bytearray) -> int:
+def check_cs(byte_array: bytes | bytearray | list[int]) -> int:
     """Return the frame checksum (simple additive checksum with salt)."""
     return (sum(byte_array) + CHECKSUM_SALT) & 0xFF
+
+
+def frame_checksum_ok(raw: bytes | bytearray | list[int]) -> bool:
+    """True when ``raw`` is a whole frame whose checksum and end byte match.
+
+    A bad frame is ignored. Accepting it would publish a nonsense total and
+    the period sensors would treat that as a counter reset.
+    """
+    if raw is None or len(raw) < 8:
+        return False
+    if raw[0] != 0x68 or raw[3] != 0x68 or raw[-1] != END_BYTE:
+        return False
+    return check_cs(raw[:-2]) == raw[-2]
 
 
 def encode_tx(frame: bytes) -> bytes:
@@ -243,7 +256,7 @@ def parse_inverter_response(
     ``total_power`` / ``total_energy``. Frames that carry no data (acknowledgements,
     unknown control codes) yield an empty dict.
     """
-    if not raw or len(raw) < 22:
+    if not frame_checksum_ok(raw) or len(raw) < 22:
         return {}, None, None
 
     control_code = int.from_bytes(raw[4:6], "big")

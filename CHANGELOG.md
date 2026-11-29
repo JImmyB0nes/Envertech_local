@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.16] - 2026-11-29
+
+### Fixed
+
+- The combined overview no longer keeps yesterday's peak after midnight. A peak
+  from before local midnight is dropped on the next draw, and a clock refreshes
+  the charts even when no sensor state changes.
+- Saving the electricity price no longer restarts the inverter socket. The
+  stream reconnects only when the poll interval itself changes.
+- On a single inverter, "share of rated power" uses the model rating. The gauge
+  still follows the limit that is set. Power utilisation goes unavailable while
+  the inverter is offline, instead of keeping the last percentage, and it is no
+  longer classified as a power factor.
+- One low lifetime-energy sample no longer resets today, this month and this
+  year. The offset moves only after three low samples in a row. A missing
+  restored offset stays unknown instead of becoming 0. Frames with a bad
+  checksum are ignored.
+- Hiding an input that has no live power keeps the hardware index, so the
+  remaining names, colours and open rows stay on the same input.
+- Manual setup accepts only an 8-character hex serial and checks that the
+  inverter answers a status read.
+
 ## [1.5.15] - 2026-11-29
 
 ### Fixed

@@ -101,7 +101,16 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         Called from the options flow. Cancels the running stream task and
         starts a fresh one so the new interval takes effect immediately.
         """
-        self.poll_interval = int(interval)
+        interval = int(interval)
+        # Saving the electricity price comes through here as well. Restarting
+        # the socket for an unchanged interval drops the live stream.
+        if (
+            interval == self.poll_interval
+            and self._stream_task is not None
+            and not self._stream_task.done()
+        ):
+            return
+        self.poll_interval = interval
         entry = self._entry
         task, self._stream_task = self._stream_task, None
         if task and not task.done():
