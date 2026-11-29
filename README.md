@@ -53,7 +53,7 @@ The frame layout and a read-only script that prints a full inverter reply are in
 - 📅 **Daily / monthly / yearly energy** sensors that survive restarts
 - 📈 **Energy Dashboard ready**: all energy sensors use `device_class: energy` and `state_class: total_increasing`
 - 🔝 **Peak power today**, for the inverter and for each panel, reset at local midnight
-- 🎚️ **Power limit**: read and set the output cap (600–2000 W, fixed steps)
+- 🎚️ **Power limit**: read and set the output cap. The steps follow the serial number ([protocol/README.md](protocol/README.md))
 - 💶 **Earnings** from produced energy and a price you set (currency from Home Assistant)
 - 🟢 **Online** status for automations
 - 🗂️ **Dashboard card** installed with the integration (no extra HACS cards). Several inverters open on a combined overview
@@ -147,11 +147,11 @@ type: custom:envertech-inverter-card
 
 ### Power limit
 
-The device page has a **Power limit** dropdown. Choosing a value writes that cap to the inverter and shows it only after the inverter confirms the new limit. The steps are 600, 800, 1200, 1400, 1440, 1600, 1640, 1800 and 2000 W. **Maximum power** and **Power utilisation** show the active cap and how much of it the inverter is using.
+The device page has a **Power limit** dropdown. Choosing a value writes that cap to the inverter and shows it only after the inverter confirms the new limit. The steps follow the serial number. An EVT2000SE uses 600, 800, 1200, 1400, 1440, 1600, 1640, 1800 and 2000 W. An EVT1000 uses 300, 400, 600, 700, 720, 800, 820, 900 and 1000 W. The other families are listed in [protocol/README.md](protocol/README.md). **Maximum power** and **Power utilisation** show the active cap and how much of it the inverter is using.
 
 ## 📊 Sensors
 
-The integration creates **one device per config entry** (`Envertech API <serial>`, manufacturer *JimmyBones*, model *Microinverter*). The firmware version is shown as the device's software version.
+The integration creates **one device per config entry** (`Envertech API <serial>`, manufacturer *JimmyBones*). The model follows the serial when the first and third digits match a known family (EVT1000, EVT2000SE, and the others in [protocol/README.md](protocol/README.md)). Otherwise it stays *Microinverter* until firmware `127/125` or `164/125` arrives. The firmware version is shown as the device's software version.
 
 ### ⚡ Per panel / module
 
