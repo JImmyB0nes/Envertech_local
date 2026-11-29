@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The overview bar and the combined gauge use that serial rating. One EVT1000
   and three EVT2000SE still add up to 7000 W. Each panel bar stays 500 W.
   The gauge on a single inverter still follows the limit that is set.
+- The combined overview shows each inverter's model beside its name. A single
+  inverter shows the same name under the title. The generic label
+  Microinverter stays hidden.
 
 ### Fixed
 

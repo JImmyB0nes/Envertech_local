@@ -40,6 +40,7 @@ const DAILY_KEYS = new Set(["energy_daily", "earnings_today", "peak_power_daily"
 const INVERTER_WATTS = 2000;
 const EVT1000_WATTS = 1000;
 const EVT1000_FIRMWARE = "127/125";
+const EVT2000SE_FIRMWARE = "164/125";
 const PANEL_WATTS = 500;
 
 // Same families as power.py: serial[0] + serial[2]. The last step is the rating.
@@ -57,6 +58,22 @@ const LIMIT_PROFILES = {
   "44": [150, 200, 300, 350, 360, 400, 410],
   "45": [150, 200, 300, 350, 360, 400, 410, 450],
   "46": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800, 2000, 2400, 2500],
+};
+
+const PROFILE_MODELS = {
+  "34": "EVT400",
+  "35": "EVT800",
+  "36": "EVT2000SE",
+  "37": "EVT1000",
+  "38": "EVT2000SE",
+  "39": "EVT500",
+  "40": "EVT1600",
+  "41": "EVT1800",
+  "42": "EVT2400",
+  "43": "EVT350",
+  "44": "EVT410",
+  "45": "EVT450",
+  "46": "EVT2500",
 };
 
 const PANEL_COLORS = [
@@ -89,6 +106,7 @@ const TEXT = {
     monthElapsed: "month elapsed",
     yearElapsed: "year elapsed",
     limit: "Power limit",
+    model: "Model",
     details: "Panel details",
     history: "Power, last 24 hours",
     days: "Production, last 7 days",
@@ -136,6 +154,7 @@ const TEXT = {
     monthElapsed: "Monat verstrichen",
     yearElapsed: "Jahr verstrichen",
     limit: "Leistungsbegrenzung",
+    model: "Modell",
     details: "Panel-Details",
     history: "Leistung, letzte 24 Stunden",
     days: "Produktion, letzte 7 Tage",
@@ -183,6 +202,7 @@ const TEXT = {
     monthElapsed: "miesiąc upłynął",
     yearElapsed: "rok upłynął",
     limit: "Limit mocy",
+    model: "Model",
     details: "Szczegóły paneli",
     history: "Moc, ostatnie 24 godziny",
     days: "Produkcja, ostatnie 7 dni",
@@ -515,6 +535,23 @@ function inverterWatts(serial, firmware) {
     return steps[steps.length - 1];
   }
   return firmware === EVT1000_FIRMWARE ? EVT1000_WATTS : INVERTER_WATTS;
+}
+
+function inverterModel(serial, firmware, registryModel) {
+  const named = PROFILE_MODELS[profileKey(serial)];
+  if (named) {
+    return named;
+  }
+  if (firmware === EVT1000_FIRMWARE) {
+    return "EVT1000";
+  }
+  if (firmware === EVT2000SE_FIRMWARE) {
+    return "EVT2000SE";
+  }
+  if (typeof registryModel === "string" && registryModel.startsWith("EVT")) {
+    return registryModel;
+  }
+  return "";
 }
 
 function firmwareOf(hass, device) {
@@ -1019,6 +1056,7 @@ class EnvertechInverterCard extends HTMLElement {
         id,
         name: (device && (device.name_by_user || device.name)) || "Envertech",
         serial,
+        model: (device && device.model) || "",
         map,
         panels: [...panels.entries()]
           .sort((a, b) => a[0] - b[0])
@@ -1142,7 +1180,9 @@ class EnvertechInverterCard extends HTMLElement {
         const entity = overview ? source.map.total_power || "" : source.power || "";
         const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
         const jump = overview ? ` data-device="${esc(source.id)}"` : "";
-        const cap = overview ? `<span class="cap" data-slot="pcap-${index}" hidden></span>` : "";
+        const cap = overview
+          ? `<span class="cap model" data-slot="pmodel-${index}" hidden></span><span class="cap" data-slot="pcap-${index}" hidden></span>`
+          : "";
         return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span>${cap}<strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
       })
       .join("");
@@ -1493,7 +1533,9 @@ class EnvertechInverterCard extends HTMLElement {
     const power = overview ? this._sum(devices, "total_power") : num(hass.states[map.total_power]);
     const powerEntity = overview ? firstEntity(devices, "total_power") : map.total_power;
     const shown = overview ? formatLike(hass, powerEntity, power) : pretty(hass, map.total_power);
-    this._setText("sub", power !== null && power > 1 ? `${shown} ${t(hass, "produced")}` : t(hass, "idle"));
+    const status = power !== null && power > 1 ? `${shown} ${t(hass, "produced")}` : t(hass, "idle");
+    const model = overview || !device ? "" : inverterModel(device.serial, firmwareOf(hass, device), device.model);
+    this._setText("sub", model ? `${model} · ${status}` : status);
     const total = this.shadowRoot.querySelector("[data-slot='total']");
     if (total) {
       total.textContent = shown;
@@ -1602,6 +1644,13 @@ class EnvertechInverterCard extends HTMLElement {
       devices.forEach((item, index) => {
         this._setText(`plabel-${index}`, item.name);
         this._setText(`power-${index}`, pretty(hass, item.map.total_power));
+        const modelNode = this.shadowRoot.querySelector(`[data-slot="pmodel-${index}"]`);
+        if (modelNode) {
+          const name = inverterModel(item.serial, firmwareOf(hass, item), item.model);
+          modelNode.textContent = name;
+          modelNode.hidden = !name;
+          modelNode.title = t(hass, "model");
+        }
         const cap = this.shadowRoot.querySelector(`[data-slot="pcap-${index}"]`);
         if (cap) {
           const text = pretty(hass, item.map.power_limit);
