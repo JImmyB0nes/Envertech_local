@@ -2,8 +2,6 @@
 
 English summary: this folder documents the local Envertech protocol used by the integration and ships a read-only script. Nothing here sends the power-limit write.
 
-Das Skript `read_inverter.py` spricht denselben Code an wie die Integration (`custom_components/envertech_inverter`). Es sucht Geräte, liest einen Datenrahmen und liest die Leistungsbegrenzung. Es sendet **kein** `0x1137` und ändert damit keine Begrenzung.
-
 Python 3.11 oder neuer reicht. Home Assistant muss nicht installiert sein. Das Skript lädt nur die Protokollmodule und lässt `homeassistant` außen vor. Aufruf aus dem Repository:
 
 ```bash
