@@ -17,13 +17,6 @@
           "unique_id": "Serial number",
           "port": "TCP port"
         }
-      },
-      "init": {
-        "title": "Envertech Local options",
-        "data": {
-          "poll_interval": "Poll interval (seconds)",
-          "price_per_kwh": "Electricity price (per kWh)"
-        }
       }
     },
     "error": {
@@ -35,10 +28,33 @@
       "already_configured": "This inverter is already configured"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Envertech Local",
+        "description": "Applies at once for this inverter.",
+        "data": {
+          "poll_interval": "Poll interval",
+          "price_per_kwh": "Electricity price"
+        },
+        "data_description": {
+          "poll_interval": "How often the live values are read.",
+          "price_per_kwh": "Price per kWh. The currency comes from Home Assistant."
+        }
+      }
+    }
+  },
   "selector": {
     "discovered_inverter": {
       "options": {
         "manual": "Manual entry"
+      }
+    },
+    "poll_interval": {
+      "options": {
+        "5": "Every 5 seconds",
+        "10": "Every 10 seconds",
+        "30": "Every 30 seconds"
       }
     }
   },

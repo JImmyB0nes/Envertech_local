@@ -1,10 +1,8 @@
-# Wechselrichter auslesen
+# Reading an inverter
 
-English summary: this folder documents the local Envertech protocol used by the integration and ships a read-only script. Nothing here sends the power-limit write. Limit steps follow the serial number, as in EnverView 4.1.23.
+This folder documents the local Envertech protocol used by the integration. Limit steps follow the serial number, as in EnverView 4.1.23.
 
-Das Skript `read_inverter.py` spricht denselben Code an wie die Integration (`custom_components/envertech_inverter`). Es sucht Geräte, liest einen Datenrahmen und liest die Leistungsbegrenzung. Es sendet **kein** `0x1137` und ändert damit keine Begrenzung.
-
-Python 3.11 oder neuer reicht. Home Assistant muss nicht installiert sein. Das Skript lädt nur die Protokollmodule und lässt `homeassistant` außen vor. Aufruf aus dem Repository:
+Python 3.11 or newer is enough. Home Assistant does not have to be installed. The script loads only the protocol modules and leaves `homeassistant` out. Run it from the repository:
 
 ```bash
 python protocol/read_inverter.py discover
@@ -14,165 +12,165 @@ python protocol/read_inverter.py watch --ip 192.168.1.50 --count 3
 python protocol/read_inverter.py frame --sn 12345678
 ```
 
-`discover` und `read` müssen im selben LAN laufen wie der Wechselrichter. Broadcasts gehen nicht über einen Router. `--json` schreibt die gleichen Felder als JSON. `--raw` hängt die Rahmen als Hex an.
+`discover` and `read` have to run on the same LAN as the inverter. Broadcasts do not cross a router. `--json` writes the same fields as JSON. `--raw` appends the frames as hex.
 
-## Was auf der Leitung liegt
+## What is on the wire
 
-Ein Datenrahmen enthält nur den Momentanzustand und die Zählerstände der Eingänge:
+A data frame holds only the live state and the energy counters of the inputs:
 
-| Feld | Wo |
+| Field | Where |
 | --- | --- |
-| Firmware, zwei Zahlen `A/B` | Kopf, Byte 10 und Byte 12 |
-| Art des Energiezählers, Phase, Rückspeisesperre | Kopf, Byte 14, 15 und 16 |
-| je Eingang: Modul-Seriennummer, DC-Spannung, Leistung, Energiezähler, Temperatur, Netzspannung, Frequenz | 32-Byte-Block ab Byte 20 |
-| Summe Leistung und Summe Energie | vom Parser addiert, steht nicht als eigenes Feld im Rahmen |
+| Firmware, two numbers `A/B` | Header, byte 10 and byte 12 |
+| Energy-meter type, phase, anti-backfeed | Header, bytes 14, 15 and 16 |
+| Per input: module serial, DC voltage, power, energy counter, temperature, grid voltage, frequency | 32-byte block from byte 20 |
+| Total power and total energy | Added by the parser. Not a field of their own in the frame |
 
-Die Seriennummer des Wechselrichters steht in Byte 6 bis 9 und ist dieselbe 8-stellige Hex-ID wie in der UDP-Antwort.
+The inverter serial is bytes 6 to 9. It is the same 8-character hex id as in the UDP reply.
 
-Diese Werte schickt der Wechselrichter nicht. Die Integration rechnet sie selbst:
+The inverter does not send these values. The integration calculates them:
 
-- Tages-, Monats- und Jahresenergie, aus dem laufenden Energiezähler und einem gespeicherten Offset
-- Einnahmen, aus der Energie und dem Strompreis
-- Leistungsspitze seit Mitternacht
-- Auslastung in Prozent, aus der aktuellen Leistung und der gelesenen Begrenzung
-- der Modellname. Er folgt aus der ersten und der dritten Ziffer der Seriennummer. Im Rahmen steht kein Modelltext, und in der UDP-Antwort auch nicht
+- Daily, monthly and yearly energy, from the running energy counter and a stored offset
+- Earnings, from the energy and the electricity price
+- Peak power since midnight
+- Utilisation in percent, from the current power and the limit that was read
+- The model name. It comes from the first and the third digit of the serial. The frame has no model text, and neither does the UDP reply
 
 ## Ports
 
-| Weg | Port | Richtung | Inhalt |
+| Path | Port | Direction | Contents |
 | --- | --- | --- | --- |
-| UDP | 48899 | Broadcast oder an die IP | WLAN-Modul. Anfrage ist der Text `www.usr.cn`. Antwort ist Text `ip,mac,seriennummer` |
-| UDP | 48889 | Broadcast oder an die IP | LOCALCON/Ethernet. Anfrage ist der Text `LOCALCON-1508-READ`. Antwort ist binär: IP in Byte 0–3, Seriennummer in Byte 6–9 |
-| TCP | 14889 | zum Wechselrichter | Daten, Status und die Dauerverbindung |
+| UDP | 48899 | Broadcast or to the IP | Wi-Fi module. The request is the text `www.usr.cn`. The reply is text `ip,mac,serial` |
+| UDP | 48889 | Broadcast or to the IP | LOCALCON/Ethernet. The request is the text `LOCALCON-1508-READ`. The reply is binary: IP in bytes 0–3, serial in bytes 6–9 |
+| TCP | 14889 | To the inverter | Data, status, and the live connection |
 
-Die MAC aus der WLAN-Antwort gehört zum WLAN-Modul, nicht zu einem Wechselrichter-Modell. Geräte mit WLAN haben hier auf 48899 geantwortet. Ein reines LOCALCON-Gateway antwortet auf 48889. Liefert die direkte Abfrage nichts, die ID aus Home Assistant mit `--sn` übergeben. Sie ist genau 8 Hex-Zeichen.
+The MAC in the Wi-Fi reply belongs to the Wi-Fi module, not to an inverter model. Wi-Fi units here answered on 48899. A LOCALCON-only gateway answers on 48889. If the direct query returns nothing, pass the id from Home Assistant with `--sn`. It is exactly 8 hex characters.
 
-`discover` schickt beide UDP-Anfragen als Broadcast und gibt jede Seriennummer einmal aus. `read` ohne `--sn` schickt dieselben Anfragen nur an die angegebene IP.
+`discover` sends both UDP requests as broadcasts and prints each serial once. `read` without `--sn` sends the same requests only to the given IP.
 
-## Rahmen
+## Frames
 
-Jeder Befehl und jede Antwort hat denselben Umschlag.
+Every command and every reply uses the same envelope.
 
-| Byte | Bedeutung |
+| Byte | Meaning |
 | --- | --- |
-| 0 | Start, immer `0x68` |
-| 1–2 | Länge des ganzen Rahmens, Big-Endian, inklusive Prüfsumme und Endebyte |
-| 3 | zweites Startbyte, immer `0x68` |
-| 4–5 | Steuerbefehl, Big-Endian |
-| 6–9 | Wechselrichter-ID, 4 Byte, als 8 Hex-Zeichen |
-| danach | Nutzdaten, je nach Befehl |
-| vorletztes Byte | Prüfsumme |
-| letztes Byte | Ende, immer `0x16` |
+| 0 | Start, always `0x68` |
+| 1–2 | Length of the whole frame, big-endian, including the checksum and the end byte |
+| 3 | Second start byte, always `0x68` |
+| 4–5 | Control code, big-endian |
+| 6–9 | Inverter id, 4 bytes, as 8 hex characters |
+| after that | Payload, depending on the command |
+| second to last byte | Checksum |
+| last byte | End, always `0x16` |
 
-Die Prüfsumme ist das niederwertige Byte aus der Summe aller Bytes davor plus `0x55` (85). Endebyte und Prüfsumme selbst zählen nicht mit. `frame --sn 12345678` zeigt die drei Anfragen, die das Skript kennt, ohne sie zu senden:
+The checksum is the low byte of the sum of every byte before it, plus `0x55` (85). The end byte and the checksum itself are not included. `frame --sn 12345678` prints the requests the script knows, without sending them:
 
 ```text
-Datenanfrage 0x1077, 32 Byte
+Data request 0x1077, 32 bytes
 680020681077123456780000000000000000000000000000000000000000E016
 
-Statusanfrage und Ende-Befehl 0x1041, 22 Byte
+Status request and end command 0x1041, 22 bytes
 6800166810411234567800000000000000000000A016
 ```
 
-Die 32 Byte der Datenanfrage sind 4 Byte Umschlag, 2 Byte Befehl, 4 Byte ID, 20 Füllbytes `0x00`, Prüfsumme und Ende. Die 22 Byte von `0x1041` haben 10 Füllbytes statt 20.
+The 32 bytes of the data request are 4 bytes of envelope, 2 bytes of command, 4 bytes of id, 20 padding bytes `0x00`, the checksum and the end. The 22 bytes of `0x1041` have 10 padding bytes instead of 20.
 
-## Zwei Schreibweisen auf der Leitung
+## Two ways to write on the wire
 
-Der Wechselrichter antwortet binär. Die Anfrage kennt in dieser Integration zwei Formen, und beide liefern eine binäre Antwort:
+The inverter replies in binary. A request in this integration has two forms, and both get a binary reply:
 
-- Die Einmalabfrage (`read`, und in der Integration das Lesen und Setzen der Begrenzung) schickt den Rahmen als großgeschriebenes ASCII-Hex. Aus dem Byte `0x68` werden die zwei Zeichen `68`. Das macht `encode_tx`.
-- Die Dauerabfrage (`watch`, und die offene TCP-Verbindung der Integration) schickt denselben Datenrahmen als rohe Bytes, nicht als Text. Beim Schließen schreibt sie `0x1041` ebenfalls binär. Dieser Befehl auf der offenen Verbindung beendet die Sitzung.
+- The one-shot query (`read`, and in the integration the read and the write of the limit) sends the frame as uppercase ASCII hex. The byte `0x68` becomes the two characters `68`. That is `encode_tx`.
+- The live poll (`watch`, and the integration's open TCP connection) sends the same data frame as raw bytes, not as text. On close it writes `0x1041` as binary too. That command on the open connection ends the session.
 
-`0x1041` heißt also zweierlei, je nach Verbindung:
+`0x1041` therefore means two things, depending on the connection:
 
-- Auf einer **neuen** TCP-Verbindung antwortet der Wechselrichter mit dem Statusrahmen `0x1006`. Dort steht die Leistungsbegrenzung.
-- Auf der **bereits offenen** Datenverbindung ist `0x1041` der Befehl zum Beenden. Deshalb liest die Integration die Begrenzung nie auf demselben Socket wie die Livedaten.
+- On a **new** TCP connection the inverter replies with the status frame `0x1006`. That frame carries the power limit.
+- On the **already open** data connection, `0x1041` is the command that ends it. The integration therefore never reads the limit on the same socket as the live data.
 
-Die Statusantwort kommt nur auf einem Teil der Verbindungen. Die Integration versucht es siebenmal, mit 15 Sekunden Wartezeit und 8 Sekunden Pause. Das Skript versucht die Datenantwort dreimal (8 Sekunden, 1 Sekunde Pause) und die Begrenzung fünfmal (8 Sekunden, 2 Sekunden Pause). Bleibt die Begrenzung leer, sind die Messwerte trotzdem gültig. Nochmal `read` aufrufen.
+The status reply arrives on only some connections. The integration tries seven times, with a 15-second wait and an 8-second pause. The script tries the data reply three times (8 seconds, 1 second pause) and the limit five times (8 seconds, 2 seconds pause). If the limit stays empty, the measurements are still valid. Run `read` again.
 
-Ein TCP-Lesevorgang kann mehrere Rahmen hintereinander enthalten. Die Länge in Byte 1–2 schneidet sie auseinander. Würde man den Puffer als einen Rahmen lesen, entstünden Geister-Eingänge. `watch` und die Einmalabfrage schneiden mit derselben Funktion wie die Integration.
+One TCP read can contain several frames in a row. The length in bytes 1–2 splits them. Reading the buffer as one frame would create ghost inputs. `watch` and the one-shot query split with the same function as the integration.
 
-## Steuerbefehle
+## Control codes
 
-| Hex | Dezimal | Wer | Bedeutung |
+| Hex | Decimal | Who | Meaning |
 | --- | --- | --- | --- |
-| `0x1077` | 4215 | Anfrage | Daten anfordern |
-| `0x1051` | 4177 | Antwort | Datenrahmen, ein Block je Eingang |
-| `0x1041` | 4161 | Anfrage | Status auf neuer Verbindung, sonst Verbindung beenden |
-| `0x1006` | 4102 | Antwort | Status, 32 Byte. Byte 14 ist der Begrenzungs-Code |
-| `0x1137` | 4407 | Anfrage | Begrenzung schreiben. Ein Nutzbyte, der Code. Das Skript sendet das nicht |
+| `0x1077` | 4215 | Request | Ask for data |
+| `0x1051` | 4177 | Reply | Data frame, one block per input |
+| `0x1041` | 4161 | Request | Status on a new connection, otherwise end the connection |
+| `0x1006` | 4102 | Reply | Status, 32 bytes. Byte 14 is the limit code |
+| `0x1137` | 4407 | Request | Write a limit. One payload byte, the code. The script does not send this |
 
-## Datenantwort `0x1051`
+## Data reply `0x1051`
 
-Die Zahl der Eingänge steht nicht als Zähler im Kopf. Sie folgt aus der Rahmenlänge:
+The number of inputs is not a counter in the header. It follows from the frame length:
 
 ```text
-Eingänge = (Rahmenlänge - 22) / 32
+inputs = (frame length - 22) / 32
 ```
 
-22 ist der feste Anteil: 20 Byte Kopf plus Prüfsumme plus Ende. Zwei Eingänge sind 86 Byte, vier Eingänge sind 150 Byte. Das ist die Länge des Rahmens, nicht die Zahl der Module, die gerade Strom liefern.
+22 is the fixed part: 20 header bytes plus the checksum plus the end. Two inputs are 86 bytes, four inputs are 150 bytes. That is the length of the frame, not the number of modules that are producing power right now.
 
-Kopf, Byte für Byte. Die Spalte „gelesen“ ist der Wert vom EVT2000SE mit Firmware `164/125` und vom EVT1000 mit Firmware `127/125`. Im Rahmen steht kein ASCII-Text. Die UDP-Antwort bleibt `ip,mac,seriennummer`.
+The header, byte by byte. The "read" column is the value from an EVT2000SE with firmware `164/125` and from an EVT1000 with firmware `127/125`. The frame contains no ASCII text. The UDP reply stays `ip,mac,serial`.
 
-| Byte | Gelesen, 4 Eingänge | Gelesen, 2 Eingänge | Bedeutung |
+| Byte | Read, 4 inputs | Read, 2 inputs | Meaning |
 | --- | --- | --- | --- |
 | 0 | `0x68` | `0x68` | Start |
-| 1–2 | `0x0096` = 150 | `0x0056` = 86 | Länge des ganzen Rahmens |
-| 3 | `0x68` | `0x68` | zweites Startbyte |
-| 4–5 | `0x1051` | `0x1051` | Steuerbefehl der Datenantwort |
-| 6–9 | 4 Byte ID | 4 Byte ID | Seriennummer, 8 Hex-Zeichen |
-| 10 | `0xA4` = 164 | `0x7F` = 127 | erste Zahl der Firmware |
-| 11 | `0x01` | `0x0A` | keine belegte Bedeutung. Stabil auf diesen beiden Geräten, siehe unten |
-| 12 | `0x7D` = 125 | `0x7D` = 125 | zweite Zahl der Firmware. Angezeigt wird Byte 10 `/` Byte 12 |
-| 13 | `0x51` | `0x51` | keine belegte Bedeutung. Auf diesen beiden Geräten gleich, unterscheidet sie also nicht. Ein öffentlicher Rahmen eines anderen Modells trägt hier `0x00` |
-| 14 | `0x00` | `0x00` | Energiezähler: `0` keiner, `1` einphasig, `3` dreiphasig |
-| 15 | `0x00` | `0x00` | Phase: `0` nicht gesetzt, `1` A, `2` B, `3` C |
-| 16 | `0x00` | `0x00` | Rückspeisesperre: `1` an, sonst aus |
-| 17 | `0x00` | `0x00` | Taste für die Rückspeisesperre anzeigen: `1` ja, sonst nein. Auf beiden Geräten aus |
-| 18–19 | `0x00` | `0x00` | keine belegte Bedeutung. Auf beiden Geräten null |
+| 1–2 | `0x0096` = 150 | `0x0056` = 86 | Length of the whole frame |
+| 3 | `0x68` | `0x68` | Second start byte |
+| 4–5 | `0x1051` | `0x1051` | Control code of the data reply |
+| 6–9 | 4-byte id | 4-byte id | Serial number, 8 hex characters |
+| 10 | `0xA4` = 164 | `0x7F` = 127 | First firmware number |
+| 11 | `0x01` | `0x0A` | No known meaning. Stable on these two units, see below |
+| 12 | `0x7D` = 125 | `0x7D` = 125 | Second firmware number. The display is byte 10 `/` byte 12 |
+| 13 | `0x51` | `0x51` | No known meaning. The same on these two units, so it does not tell them apart. A public frame of another model carries `0x00` here |
+| 14 | `0x00` | `0x00` | Energy meter: `0` none, `1` single-phase, `3` three-phase |
+| 15 | `0x00` | `0x00` | Phase: `0` not set, `1` A, `2` B, `3` C |
+| 16 | `0x00` | `0x00` | Anti-backfeed: `1` on, otherwise off |
+| 17 | `0x00` | `0x00` | Show the anti-backfeed button: `1` yes, otherwise no. Off on both units |
+| 18–19 | `0x00` | `0x00` | No known meaning. Zero on both units |
 
-Byte 11 ist kein Modellbyte. Es unterscheidet diese beiden Geräte (`0x01` gegen `0x0A`), ein öffentlicher Mitschnitt eines EVT800 trägt aber ebenfalls `0x01` und hat zwei Eingänge. Dieselbe Zahl käme damit bei einem großen Vier-Eingangs-Gerät und bei einem anderen Zwei-Eingangs-Modell vor.
+Byte 11 is not a model byte. It differs between these two units (`0x01` against `0x0A`), but a public capture of an EVT800 also carries `0x01` and has two inputs. The same number would then appear on a large four-input unit and on another two-input model.
 
-### Warum die Eingangsanzahl nicht das Modell ist
+### Why the input count is not the model
 
-Vier Eingänge sind bei diesen Geräten der EVT2000SE, zwei Eingänge der EVT1000. Die Integration legt daraus schon die Eingänge an: die Rahmenlänge sagt, wie viele Blöcke folgen. Sie sagt nicht, welches Produkt das ist. Ein EVT800 hat ebenfalls zwei Eingänge und einen 86-Byte-Rahmen. Würde jede Länge 86 die 1000-W-Tabelle auswählen, bekäme dieser Wechselrichter die Stufen des EVT1000. Die Stufen hängen an der Seriennummer, siehe unten. Die Firmware `127/125` bzw. `164/125` ist nur der Ersatz, wenn die Ziffern keine bekannte Familie treffen. Byte 11 und Byte 13 sind keine Modellkennung.
+On these units, four inputs are the EVT2000SE and two inputs are the EVT1000. The integration already creates the inputs from that: the frame length says how many blocks follow. It does not say which product it is. An EVT800 also has two inputs and an 86-byte frame. If every length of 86 selected the 1000 W table, that inverter would get the EVT1000 steps. The steps depend on the serial, see below. Firmware `127/125` or `164/125` is only the fallback when the digits match no known family. Byte 11 and byte 13 are not a model id.
 
-Jeder Eingang ist 32 Byte ab Index `20 + n * 32`. Alle ausgewerteten Messwerte sind vorzeichenlose Ganzzahlen, Big-Endian.
+Each input is 32 bytes from index `20 + n * 32`. Every measurement that is decoded is an unsigned integer, big-endian.
 
-| Offset | Byte | Umrechnung | Einheit |
+| Offset | Bytes | Conversion | Unit |
 | --- | --- | --- | --- |
-| 0–3 | 4 | acht Hex-Zeichen | Modul-Seriennummer. Der erste Eingang trägt die ID des Wechselrichters, jeder weitere zählt um eins hoch. Die App blendet ein Modul aus, dessen erste vier Bytes `00000000` sind. Die Integration legt den Block trotzdem an. Die Karte blendet einen Eingang ohne gemessene Leistung aus |
-| 4 | 1 | gleich Byte 10 des Kopfes | erste Firmware-Zahl, in jedem Eingang wiederholt |
-| 5 | 1 | gleich Byte 12 des Kopfes | zweite Firmware-Zahl, in jedem Eingang wiederholt. Byte 11 des Kopfes kommt hier nicht vor |
-| 6–7 | 2 | Rohwert × 64 / 32768 | Volt DC |
-| 8–9 | 2 | Rohwert × 512 / 32768 | Watt |
-| 10–13 | 4 | Rohwert × 4 / 32768 | kWh, laufender Zähler |
-| 14–15 | 2 | Rohwert × 256 / 32768 − 40 | °C |
-| 16–17 | 2 | Rohwert × 512 / 32768 | Volt Netz |
-| 18–19 | 2 | Rohwert × 128 / 32768 | Hertz |
-| 20–23 | 4 | — | auf allen Eingängen beider Geräte `0x00` |
-| 24–27 | 4 | IEEE-754, Big-Endian, nur bei Zähler | Zählerleistung, nur am ersten Eingang und nur wenn Kopf-Byte 14 gleich `1` oder `3` ist. Sonst ignoriert die App den Block. Hier war Byte 14 gleich `0`. Am EVT2000SE stand an Offset 25 einmal `0x01`, der Rest dieses Blocks war `0x00` |
-| 28–31 | 4 | IEEE-754, Big-Endian, nur bei Zähler | Zählerenergie, gleiche Bedingung wie Offset 24. Gelesen, nur Eingang 1, und von der App ignoriert, weil kein Zähler da ist: EVT2000SE `57 C0 17 C0`, EVT1000 `59 00 19 00`. Die übrigen Eingänge sind `00 00 00 00`. Keine Modellkennung |
+| 0–3 | 4 | eight hex characters | Module serial. The first input carries the inverter id, and each further input counts up by one. The app hides a module whose first four bytes are `00000000`. The integration still creates the block. The card hides an input with no measured power |
+| 4 | 1 | same as header byte 10 | First firmware number, repeated in every input |
+| 5 | 1 | same as header byte 12 | Second firmware number, repeated in every input. Header byte 11 does not appear here |
+| 6–7 | 2 | raw × 64 / 32768 | Volts DC |
+| 8–9 | 2 | raw × 512 / 32768 | Watts |
+| 10–13 | 4 | raw × 4 / 32768 | kWh, running counter |
+| 14–15 | 2 | raw × 256 / 32768 − 40 | °C |
+| 16–17 | 2 | raw × 512 / 32768 | Volts, grid |
+| 18–19 | 2 | raw × 128 / 32768 | Hertz |
+| 20–23 | 4 | — | `0x00` on every input of both units |
+| 24–27 | 4 | IEEE-754, big-endian, only with a meter | Meter power, only on the first input and only when header byte 14 is `1` or `3`. Otherwise the app ignores the block. Here byte 14 was `0`. On the EVT2000SE, offset 25 was `0x01` once and the rest of this block was `0x00` |
+| 28–31 | 4 | IEEE-754, big-endian, only with a meter | Meter energy, same condition as offset 24. Read, input 1 only, and ignored by the app because no meter is present: EVT2000SE `57 C0 17 C0`, EVT1000 `59 00 19 00`. The other inputs are `00 00 00 00`. Not a model id |
 
-Dieselben Faktoren stehen in EnverView 4.1.23. Die Integration rundet die berechneten Werte auf zwei Nachkommastellen. Die Summe ist die Summe dieser gerundeten Eingänge, noch einmal auf zwei Stellen gerundet. Offset 20–31 wertet sie nicht aus.
+The same factors are in EnverView 4.1.23. The integration rounds the calculated values to two decimal places. The total is the sum of those rounded inputs, rounded to two places again. It does not decode offset 20–31.
 
-## Leistungsbegrenzung
+## Power limit
 
-Der Wechselrichter nimmt keine Wattzahl entgegen, sondern ein Byte. Welche Watt dahinter stehen, entscheidet die Seriennummer. EnverView 4.1.23 liest sie als Dezimalziffern und nimmt die erste und die dritte Stelle. `30852268` ist `3` und `8`, `30719248` ist `3` und `7`. `0x00` ist immer die oberste Stufe dieser Familie.
+The inverter does not accept a watt number. It accepts one byte. The serial decides which watts that byte means. EnverView 4.1.23 reads the serial as decimal digits and takes the first and the third. `30852268` is `3` and `8`, `30719248` is `3` and `7`. `0x00` is always the top step of that family.
 
-Eine passende Seriennummer gewinnt gegen die Firmware. Die Seriennummer steht schon in der Konfiguration, also gilt die Tabelle vor dem ersten Datenrahmen. Ohne passende Ziffern bleibt die 2000-W-Tabelle (Familie `3`/`8`). Ausnahme: Firmware genau `127/125` benutzt dann die EVT1000-Tabelle. So bleibt ein noch nicht erkanntes Gerät bei 2000 W.
+A matching serial wins over the firmware. The serial is already in the configuration, so the table applies before the first data frame. Without matching digits the 2000 W table stays (family `3`/`8`). The exception is firmware exactly `127/125`, which then uses the EVT1000 table. An inverter that is not recognised yet stays at 2000 W.
 
-Die App enthält keinen Text `EVT2000SE`. In ihrer Modellliste steht dafür `EVT2000`. Diese Integration behält `EVT2000SE` für die Familien `3`/`6` und `3`/`8`. Die übrigen Namen folgen der App.
+The app has no text `EVT2000SE`. Its model list says `EVT2000` for that hardware. This integration keeps `EVT2000SE` for families `3`/`6` and `3`/`8`. Every other name follows the app.
 
-EnverView liest denselben Modellindex mit `0x1186`. Die Antwort trägt die Firmware in Byte 58 und 59 und den Index in Byte 60. Diese Integration sendet den Befehl nicht. Die Stufen hängen an der Seriennummer.
+EnverView reads the same model index with `0x1186`. The reply carries the firmware in bytes 58 and 59 and the index in byte 60. This integration does not send that command. The steps depend on the serial.
 
-| Ziffern | Modell | Nennleistung | Stufen, Code = Watt |
+| Digits | Model | Rated | Steps, code = watts |
 | --- | --- | --- | --- |
 | `3` `4` | EVT400 | 400 W | `09`=150, `0A`=200, `01`=300, `0B`=350, `02`=360, `00`=400 |
 | `3` `5` | EVT800 | 800 W | `09`=300, `0A`=400, `01`=600, `0B`=700, `02`=720, `00`=800 |
 | `3` `6` | EVT2000SE | 2000 W | `09`=600, `0A`=800, `01`=1200, `0B`=1400, `02`=1440, `06`=1600, `0C`=1640, `07`=1800, `00`=2000 |
 | `3` `7` | EVT1000 | 1000 W | `09`=300, `0A`=400, `01`=600, `0B`=700, `02`=720, `03`=800, `0C`=820, `0D`=900, `00`=1000 |
-| `3` `8` | EVT2000SE | 2000 W | dieselbe Tabelle wie `3` `6` |
+| `3` `8` | EVT2000SE | 2000 W | same table as `3` `6` |
 | `3` `9` | EVT500 | 500 W | `09`=150, `0A`=200, `01`=300, `0B`=350, `02`=360, `03`=400, `0C`=410, `0D`=450, `00`=500 |
 | `4` `0` | EVT1600 | 1600 W | `09`=600, `0A`=800, `01`=1200, `0B`=1400, `02`=1440, `00`=1600 |
 | `4` `1` | EVT1800 | 1800 W | `09`=600, `0A`=800, `01`=1200, `0B`=1400, `02`=1440, `03`=1600, `0C`=1640, `00`=1800 |
@@ -182,84 +180,84 @@ EnverView liest denselben Modellindex mit `0x1186`. Die Antwort trägt die Firmw
 | `4` `5` | EVT450 | 450 W | `09`=150, `0A`=200, `01`=300, `0B`=350, `02`=360, `03`=400, `0C`=410, `00`=450 |
 | `4` `6` | EVT2500 | 2500 W | `09`=600, `0A`=800, `01`=1200, `0B`=1400, `02`=1440, `06`=1600, `0C`=1640, `07`=1800, `04`=2000, `08`=2400, `00`=2500 |
 
-Auf dem EVT1000 ist 800 W der Code `0x03` und 900 W der Code `0x0D`. `0x06` und `0x07` gehören zur 2000-W-Familie (1600 W und 1800 W) und sind in der EVT1000-Tabelle nicht enthalten. Ein unbekannter Code bleibt leer. Die Auswahl zeigt dann den letzten bekannten Wert. 600 W gibt es auf beiden bekannten Geräten und ist ein anderes Byte: `0x09` auf dem EVT2000SE, `0x01` auf dem EVT1000. Auf der Familie `4`/`2` ist 2000 W der Code `0x04`, und `0x00` ist 2400 W. Auf der Familie `4`/`1` ist 1600 W der Code `0x03`.
+On an EVT1000, 800 W is code `0x03` and 900 W is code `0x0D`. `0x06` and `0x07` belong to the 2000 W family (1600 W and 1800 W) and are not in the EVT1000 table. An unknown code stays empty. The select then shows the last known value. 600 W exists on both known units and is a different byte: `0x09` on the EVT2000SE, `0x01` on the EVT1000. On family `4`/`2`, 2000 W is code `0x04` and `0x00` is 2400 W. On family `4`/`1`, 1600 W is code `0x03`.
 
-Gelesen, auf beiden Geräten hier, ist nur der Code `0x00`, also die volle Stufe: 2000 W auf `30852268` und 1000 W auf `30719248`. Die übrigen Stufen stammen aus EnverView 4.1.23 und wurden nicht an einen Wechselrichter geschrieben.
+What was read, on both units here, is only code `0x00`, the full step: 2000 W on `30852268` and 1000 W on `30719248`. The other steps come from EnverView 4.1.23 and were not written to an inverter.
 
-Die Übersichtskarte skaliert den Balken jedes Wechselrichters und die Summenanzeige auf die oberste Stufe. Ein EVT1000 und drei EVT2000SE sind zusammen 7000 W. Der Balken eines Eingangs bleibt bei 500 W. Die Anzeige eines einzelnen Wechselrichters nutzt die eingestellte Begrenzung.
+The overview card scales each inverter's bar and the combined gauge to the top step. One EVT1000 and three EVT2000SE add up to 7000 W. An input bar stays at 500 W. The view of a single inverter uses the limit that is set.
 
-Lesen: neue TCP-Verbindung, `0x1041` als ASCII-Hex, Antwort `0x1006`, 32 Byte. Im Statusrahmen ist **Byte 14** der Code. Byte 10 desselben Rahmens ist nicht der Code. Eine gelesene Antwort von `30719248` trug `0x00` und ist damit 1000 W. Eine Antwort von `30852268` trug ebenfalls `0x00` und ist damit 2000 W.
+Reading: a new TCP connection, `0x1041` as ASCII hex, reply `0x1006`, 32 bytes. In the status frame, **byte 14** is the code. Byte 10 of the same frame is not the code. A reply read from `30719248` carried `0x00`, which is 1000 W. A reply from `30852268` also carried `0x00`, which is 2000 W.
 
-Der Statusrahmen wiederholt die Firmware nicht. Bytes, die auf beiden Geräten gleich waren:
+The status frame does not repeat the firmware. Bytes that were the same on both units:
 
-| Byte | Gelesen | Bedeutung |
+| Byte | Read | Meaning |
 | --- | --- | --- |
-| 0–3 | `68 00 20 68` | Start und Länge 32 |
-| 4–5 | `0x1006` | Steuerbefehl der Statusantwort |
-| 6–9 | 4 Byte ID | dieselbe Seriennummer wie im Datenrahmen |
-| 10–13 | `00 00 00 00` | nicht die Firmware. Auf beiden Geräten null |
-| 14 | `0x00` | Begrenzungs-Code. Watt über die Seriennummer, sonst über die Firmware |
-| 15 | `0x00` | keine belegte Bedeutung |
-| 16 | `0x4B` | auf beiden Geräten gleich. Keine belegte Bedeutung |
-| 17–18 | `00 00` | keine belegte Bedeutung |
-| 19 | wechselt | beim EVT1000 in zwei Lesungen `0x84` und später `0x92`. Kein festes Kennzeichen |
-| 20 | `0x03` bzw. `0x01` | EVT2000SE einmal `0x03`, EVT1000 zweimal `0x01`. Keine belegte Bedeutung |
-| 21–22 | `00 00` | keine belegte Bedeutung |
-| 23 | `0x01` | auf beiden gleich |
-| 24 | `0x05` | auf beiden gleich |
-| 25 | `0x00` | keine belegte Bedeutung |
-| 26 | `0x45` bzw. `0x32` | EVT2000SE `0x45`, EVT1000 `0x32`. Keine belegte Bedeutung |
-| 27–29 | `00 00 00` | keine belegte Bedeutung |
-| 30 | Prüfsumme | hängt vom Rahmen ab |
-| 31 | `0x16` | Ende |
+| 0–3 | `68 00 20 68` | Start and length 32 |
+| 4–5 | `0x1006` | Control code of the status reply |
+| 6–9 | 4-byte id | The same serial as in the data frame |
+| 10–13 | `00 00 00 00` | Not the firmware. Zero on both units |
+| 14 | `0x00` | Limit code. Watts come from the serial, otherwise from the firmware |
+| 15 | `0x00` | No known meaning |
+| 16 | `0x4B` | The same on both units. No known meaning |
+| 17–18 | `00 00` | No known meaning |
+| 19 | changes | On the EVT1000, `0x84` in one read and later `0x92`. Not a fixed marker |
+| 20 | `0x03` or `0x01` | EVT2000SE once `0x03`, EVT1000 twice `0x01`. No known meaning |
+| 21–22 | `00 00` | No known meaning |
+| 23 | `0x01` | The same on both |
+| 24 | `0x05` | The same on both |
+| 25 | `0x00` | No known meaning |
+| 26 | `0x45` or `0x32` | EVT2000SE `0x45`, EVT1000 `0x32`. No known meaning |
+| 27–29 | `00 00 00` | No known meaning |
+| 30 | checksum | Depends on the frame |
+| 31 | `0x16` | End |
 
-Keines dieser Bytes ist ein Modellname. Byte 19 ändert sich mit der Zeit und fällt damit als Erkennung aus.
+None of these bytes is a model name. Byte 19 changes over time, so it cannot identify the unit.
 
-Schreiben, nur zur Erklärung, das Skript tut es nicht: Befehl `0x1137`, ein Nutzbyte mit dem Code, Rahmen ohne die Füllbytes der Datenanfrage. Die Antwort hat wieder `0x1137` und wiederholt den Code in **Byte 10**. Die Integration übernimmt den Wert erst, wenn dieses Byte dem gesendeten Code entspricht. Liegt die Seriennummer vor, gilt ihre Tabelle sofort. `0x00` auf `30719248` ist damit 1000 W, bevor die Firmware ankommt. Eine Firmware `164/125` ändert das nicht. Nur ohne passende Ziffern wartet die Übersetzung auf die Firmware: unbekannte Firmware bleibt bei 2000 W, Firmware `127/125` wechselt auf die EVT1000-Tabelle.
+The write, described here and not performed by the script: command `0x1137`, one payload byte with the code, a frame without the padding bytes of the data request. The reply carries `0x1137` again and repeats the code in **byte 10**. The integration accepts the value only when that byte matches the code that was sent. When the serial is known, its table applies at once. `0x00` on `30719248` is therefore 1000 W before the firmware arrives. A firmware of `164/125` does not change that. Only without matching digits does the translation wait for the firmware: unknown firmware stays at 2000 W, firmware `127/125` switches to the EVT1000 table.
 
-## Dauerabfrage
+## Live poll
 
-`watch` macht dasselbe wie die Integration, nur auf der Konsole:
+`watch` does the same thing as the integration, on the console:
 
-1. TCP nach `IP:14889` verbinden.
-2. Alle `interval` Sekunden den binären Datenrahmen `0x1077` schreiben. Vorgabe ist 5 Sekunden, wie in Home Assistant.
-3. Bytes lesen, an der Längenangabe in Rahmen schneiden, jeden `0x1051` ausgeben.
-4. Bei Strg+C oder nach `--count` den binären Ende-Befehl `0x1041` schreiben und die Verbindung schließen.
+1. Connect TCP to `IP:14889`.
+2. Every `interval` seconds, write the binary data frame `0x1077`. The default is 5 seconds, as in Home Assistant.
+3. Read bytes, split them into frames at the length field, and print each `0x1051`.
+4. On Ctrl+C or after `--count`, write the binary end command `0x1041` and close the connection.
 
-`--count 0` läuft bis Strg+C. Die Begrenzung ist in dieser Schleife nicht enthalten, weil sie eine eigene Verbindung braucht. Dafür ist `read` da.
+`--count 0` runs until Ctrl+C. The limit is not part of this loop, because it needs its own connection. That is what `read` is for.
 
-## Beispiel
+## Example
 
-Die Zahlen sind erfunden. `read --ip 192.168.1.50` sieht so aus, wenn UDP die ID liefert und der Status antwortet:
+The numbers are made up. `read --ip 192.168.1.50` looks like this when UDP returns the id and the status answers:
 
 ```text
-Wechselrichter 192.168.1.50:14889
-Seriennummer: 12345678
+Inverter 192.168.1.50:14889
+Serial number: 12345678
 MAC: AA:BB:CC:DD:EE:FF
-Gefunden über: wifi
+Found via: wifi
 Firmware: 164/125
-Modell: EVT2000SE
-Nennleistung: 2000 W
-Eingänge im Rahmen: 4
-Datenrahmen: 150 Byte, Steuerung 0x1051, Prüfsumme ok
-Energiezähler: kein Zähler (0)
-Phase: nicht gesetzt (0)
-Rückspeisesperre: aus
-Summe Leistung: 120.0 W
-Summe Energie (Zählerstand): 10.0 kWh
-Eingang 1
-  Modul-SN: 12345678
-  DC-Spannung: 36.0 V
-  Leistung: 30.0 W
-  Energie: 2.5 kWh
-  Temperatur: 25.0 °C
-  Netzspannung: 230.0 V
-  Frequenz: 50.0 Hz
-Leistungsbegrenzung: 2000 W (Code 0x00)
+Model: EVT2000SE
+Rated power: 2000 W
+Inputs in the frame: 4
+Data frame: 150 bytes, control 0x1051, checksum ok
+Energy meter: none (0)
+Phase: not set (0)
+Anti-backfeed: off
+Total power: 120.0 W
+Total energy (meter): 10.0 kWh
+Input 1
+  Module SN: 12345678
+  DC voltage: 36.0 V
+  Power: 30.0 W
+  Energy: 2.5 kWh
+  Temperature: 25.0 °C
+  Grid voltage: 230.0 V
+  Frequency: 50.0 Hz
+Power limit: 2000 W (code 0x00)
 ```
 
-Die Beispiel-Seriennummer `12345678` trifft keine Familie, darum bleiben Modell und 2000 W an der Firmware `164/125` hängen. Seriennummer `30719248` zeigt Modell EVT1000 und 1000 W, auch wenn die Firmware noch fehlt oder `164/125` lautet. `0x03` ist dort 800 W und `0x0D` ist 900 W. Seriennummer `30852268` bleibt EVT2000SE mit 2000 W.
+The example serial `12345678` matches no family, so the model and 2000 W stay with firmware `164/125`. Serial `30719248` shows model EVT1000 and 1000 W, even when the firmware is still missing or is `164/125`. There, `0x03` is 800 W and `0x0D` is 900 W. Serial `30852268` stays an EVT2000SE at 2000 W.
 
-## Grenzen
+## Limits
 
-Das Skript liest ein Gerät vollständig aus, soweit der Rahmen und der Status etwas hergeben. Es setzt keine Begrenzung, sucht nicht über Router hinweg und legt keine Tageswerte an. Dafür bleibt Home Assistant zuständig. Eine IP gehört nicht ins Skript: Adressen kommen von der Suche oder von `--ip`.
+The script reads one unit as far as the frame and the status go. It does not set a limit, it does not search across a router, and it does not create daily values. Home Assistant does that. An IP address does not belong in the script: addresses come from the search or from `--ip`.

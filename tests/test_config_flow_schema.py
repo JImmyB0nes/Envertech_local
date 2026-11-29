@@ -86,6 +86,24 @@ def _install_ha_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     class _SelectSelectorMode:
         DROPDOWN = "dropdown"
 
+    class _NumberSelectorMode:
+        BOX = "box"
+
+    class _NumberSelector:
+        def __init__(self, config: dict) -> None:
+            self.config = config
+
+        def __call__(self, data: Any) -> Any:
+            value = float(data)
+            low = self.config.get("min")
+            high = self.config.get("max")
+            if low is not None and value < low or high is not None and value > high:
+                raise vol.Invalid("out of range")
+            return value
+
+        def serialize(self) -> dict:
+            return {"selector": {"number": self.config}}
+
     class _SelectSelector:
         def __init__(self, config: dict) -> None:
             self.config = config
@@ -104,6 +122,8 @@ def _install_ha_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
 
     selector.SelectSelector = _SelectSelector
     selector.SelectSelectorMode = _SelectSelectorMode
+    selector.NumberSelector = _NumberSelector
+    selector.NumberSelectorMode = _NumberSelectorMode
     helpers.selector = selector
     ha.config_entries = config_entries
     ha.helpers = helpers
@@ -223,8 +243,37 @@ def test_manual_step_form_is_serialisable(monkeypatch: pytest.MonkeyPatch) -> No
 def test_options_form_is_serialisable(monkeypatch: pytest.MonkeyPatch) -> None:
     module, _ = _load_config_flow(monkeypatch, [])
     flow = module.InverterMonitorOptionsFlow()
+    flow.config_entry = types.SimpleNamespace(options={"poll_interval": 10, "price_per_kwh": 0.3155})
+    flow.hass = types.SimpleNamespace(config=types.SimpleNamespace(currency="EUR"))
+    result = asyncio.run(flow.async_step_init())
+    _assert_serialisable(result)
+    fields = {
+        getattr(key, "schema", None): value for key, value in result["data_schema"].schema.items()
+    }
+    assert fields["poll_interval"].config["translation_key"] == "poll_interval"
+    assert fields["poll_interval"].config["mode"] == "dropdown"
+    assert fields["price_per_kwh"].config["unit_of_measurement"] == "EUR/kWh"
+    assert fields["price_per_kwh"].config["mode"] == "box"
+    assert fields["poll_interval"].config["options"] == ["5", "10", "30"]
+
+
+def test_options_submit_stores_interval_as_int(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, _ = _load_config_flow(monkeypatch, [])
+    flow = module.InverterMonitorOptionsFlow()
     flow.config_entry = types.SimpleNamespace(options={})
-    _assert_serialisable(asyncio.run(flow.async_step_init()))
+    flow.hass = types.SimpleNamespace(config=types.SimpleNamespace(currency=""))
+    shown = asyncio.run(flow.async_step_init())
+    fields = {
+        getattr(key, "schema", None): value
+        for key, value in shown["data_schema"].schema.items()
+    }
+    assert fields["price_per_kwh"].config["unit_of_measurement"] == "kWh"
+    result = asyncio.run(
+        flow.async_step_init({"poll_interval": "10", "price_per_kwh": 0.3155})
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"]["poll_interval"] == 10
+    assert result["data"]["price_per_kwh"] == 0.3155
 
 
 def test_port_validator_coerces_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:

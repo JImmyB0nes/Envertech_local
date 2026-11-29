@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.14] - 2026-11-29
+
+### Changed
+
+- The combined overview shows each inverter's model beside its name. A single
+  inverter shows the same name under the title. The generic label
+  Microinverter stays hidden.
+- The options dialog names the poll interval and the electricity price in
+  English, German and Polish. The interval is a dropdown, and the price field
+  shows the Home Assistant currency per kWh.
+- The README lists every EnverView limit family, from EVT350 to EVT2500.
+- `protocol/README.md` and the read-only script are in English.
+
 ## [1.5.13] - 2026-11-29
 
 ### Changed
