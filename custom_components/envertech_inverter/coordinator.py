@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .command import exchange
+from .command import exchange, split_frames
 from .earnings import price_per_kwh
 from .panels import panel_indices
 from .power import code_for_watts
@@ -205,6 +205,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
             build_request=build_inverter_request,
             build_break=build_inverter_break_command,
             parse=parse_inverter_response,
+            split=split_frames,
             interval=self.poll_interval,
         )
 

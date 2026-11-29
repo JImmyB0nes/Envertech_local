@@ -69,6 +69,7 @@ async def stream_inverter(
     build_request: Callable[[str], bytes],
     build_break: Callable[[str], bytes] | None,
     parse: Callable[[list[int]], Any],
+    split: Callable[[bytes], tuple[list[bytes], bytes]] | None = None,
     interval: float = DEFAULT_INTERVAL,
     connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
     idle_timeout: float = DEFAULT_IDLE_TIMEOUT,
@@ -89,6 +90,7 @@ async def stream_inverter(
     _LOGGER.debug("Connected to inverter %s at %s:%s", sn, ip, port)
     loop = asyncio.get_running_loop()
     request = build_request(sn)
+    pending = b""
     try:
         last_rx = loop.time()
         next_send = loop.time()
@@ -110,10 +112,19 @@ async def stream_inverter(
             if not chunk:
                 raise InverterConnectionLost(f"Inverter {sn} closed the connection")
             last_rx = loop.time()
-            result = parse(list(chunk))
-            data = result[0] if isinstance(result, tuple) else result
-            if data:
-                yield data
+            # One read can carry several frames. Parsing the whole buffer as a
+            # single frame turns the extra bytes into phantom panels, which
+            # then stay in the entity registry.
+            if split is None:
+                packets = [chunk]
+            else:
+                pending += chunk
+                packets, pending = split(pending)
+            for packet in packets:
+                result = parse(list(packet))
+                data = result[0] if isinstance(result, tuple) else result
+                if data:
+                    yield data
     finally:
         if build_break is not None:
             with contextlib.suppress(Exception):

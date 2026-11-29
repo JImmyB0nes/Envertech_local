@@ -35,15 +35,22 @@
       "already_configured": "Dieser Wechselrichter ist bereits eingerichtet"
     }
   },
+  "selector": {
+    "discovered_inverter": {
+      "options": {
+        "manual": "Manuell eintragen"
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "input_voltage": { "name": "Eingangsspannung" },
-      "power": { "name": "Leistung" },
-      "energy": { "name": "Energie" },
-      "temperature": { "name": "Temperatur" },
-      "grid_voltage": { "name": "Netzspannung" },
-      "frequency": { "name": "Frequenz" },
-      "module_serial": { "name": "Modul-Seriennummer" },
+      "input_voltage": { "name": "Eingang {index} Spannung" },
+      "power": { "name": "Eingang {index} Leistung" },
+      "energy": { "name": "Eingang {index} Energie" },
+      "temperature": { "name": "Eingang {index} Temperatur" },
+      "grid_voltage": { "name": "Eingang {index} Netzspannung" },
+      "frequency": { "name": "Eingang {index} Frequenz" },
+      "module_serial": { "name": "Eingang {index} Seriennummer" },
       "firmware_version": { "name": "Firmware-Version" },
       "total_energy": { "name": "Gesamtenergie" },
       "total_power": { "name": "Gesamtleistung" },
@@ -51,12 +58,25 @@
       "energy_monthly": { "name": "Monatsproduktion" },
       "energy_yearly": { "name": "Jahresproduktion" },
       "peak_power_daily": { "name": "Tagesmaximum" },
+      "panel_peak_power_daily": { "name": "Eingang {index} Tagesmaximum" },
       "max_power": { "name": "Maximale Leistung" },
       "power_percentage": { "name": "Leistungsauslastung" },
       "earnings_total": { "name": "Einnahmen gesamt" },
       "earnings_today": { "name": "Einnahmen heute" },
-      "emeter_type": { "name": "Energiezähler-Typ" },
-      "mi_phase": { "name": "Gemessene Phase" }
+      "emeter_type": {
+        "name": "Energiezähler-Typ",
+        "state": {
+          "none": "Keiner",
+          "single_phase": "Einphasig",
+          "three_phase": "Dreiphasig"
+        }
+      },
+      "mi_phase": {
+        "name": "Gemessene Phase",
+        "state": {
+          "not_set": "Nicht gesetzt"
+        }
+      }
     },
     "select": {
       "power_limit": { "name": "Leistungsbegrenzung" }

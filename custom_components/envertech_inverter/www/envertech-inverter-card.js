@@ -68,6 +68,7 @@ const TEXT = {
     details: "Panel details",
     history: "Power, last 24 hours",
     days: "Production, last 7 days",
+    monthChart: "Production this month",
     pick: "Inverter",
     noHistory: "No history yet",
     dc: "DC voltage",
@@ -90,6 +91,8 @@ const TEXT = {
     collapse: "Collapse",
     overview: "Overview",
     names: "Input names",
+    cardDescription:
+      "Live power, panels, earnings and the power limit for an Envertech inverter. Several inverters open on a combined overview.",
   },
   de: {
     missing: "Noch kein Envertech-Wechselrichter eingerichtet.",
@@ -107,6 +110,7 @@ const TEXT = {
     details: "Panel-Details",
     history: "Leistung, letzte 24 Stunden",
     days: "Produktion, letzte 7 Tage",
+    monthChart: "Monatserzeugung",
     pick: "Wechselrichter",
     noHistory: "Noch keine Historie",
     dc: "DC-Spannung",
@@ -129,6 +133,8 @@ const TEXT = {
     collapse: "Einklappen",
     overview: "Gesamtübersicht",
     names: "Eingangsnamen",
+    cardDescription:
+      "Live-Leistung, Eingänge, Ertrag und die Leistungsbegrenzung eines Envertech-Wechselrichters. Mehrere Wechselrichter öffnen die Gesamtübersicht.",
   },
   pl: {
     missing: "Nie skonfigurowano jeszcze falownika Envertech.",
@@ -146,6 +152,7 @@ const TEXT = {
     details: "Szczegóły paneli",
     history: "Moc, ostatnie 24 godziny",
     days: "Produkcja, ostatnie 7 dni",
+    monthChart: "Produkcja w tym miesiącu",
     pick: "Falownik",
     noHistory: "Brak historii",
     dc: "Napięcie DC",
@@ -168,13 +175,19 @@ const TEXT = {
     collapse: "Zwiń",
     overview: "Podsumowanie",
     names: "Nazwy wejść",
+    cardDescription:
+      "Moc na żywo, wejścia, uzysk i limit mocy falownika Envertech. Kilka falowników otwiera wspólne podsumowanie.",
   },
 };
 
+function languageCode(raw) {
+  const code = String(raw || "en").toLowerCase().split(/[-_]/)[0];
+  return TEXT[code] ? code : "en";
+}
+
 function language(hass) {
   const raw = (hass && hass.locale && hass.locale.language) || (hass && hass.language) || "en";
-  const code = String(raw).toLowerCase().split(/[-_]/)[0];
-  return TEXT[code] ? code : "en";
+  return languageCode(raw);
 }
 
 function t(hass, key) {
@@ -364,6 +377,55 @@ function localMidnight() {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   return start.getTime();
+}
+
+function livePanels(panels, isLive) {
+  const list = Array.isArray(panels) ? panels : [];
+  const live = list.filter((panel, index) => isLive(panel, index));
+  return live.length ? live : list;
+}
+
+function monthSoFar(now) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(1);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const count = Math.round((today.getTime() - start.getTime()) / 86400000) + 1;
+  return { start, count: Math.max(1, count) };
+}
+
+function daySeries(origin, count, buckets, lang, withWeekday) {
+  const bag = buckets || new Map();
+  return Array.from({ length: count }, (_, index) => {
+    const when = new Date(origin);
+    when.setDate(origin.getDate() + index);
+    when.setHours(0, 0, 0, 0);
+    return {
+      label: withWeekday ? when.toLocaleDateString(lang, { weekday: "short" }) : String(when.getDate()),
+      date: when.toLocaleDateString(lang, { day: "2-digit", month: "2-digit" }),
+      value: bag.get(when.getTime()) || 0,
+    };
+  });
+}
+
+function dayBars(rows, lang) {
+  if (!rows.length) {
+    return "";
+  }
+  const max = Math.max(...rows.map((row) => row.value), 0.01);
+  return rows
+    .map((row) => {
+      const height = Math.max(4, (Math.max(row.value, 0) / max) * 96);
+      const digits = Math.abs(row.value) >= 10 ? 0 : 1;
+      const shown = row.value.toLocaleString(lang || "en", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+      const tip = `${row.label} ${row.date || ""}`.trim();
+      return `<div class="day" data-tip="${esc(tip)}" data-value="${esc(`${shown} kWh`)}"><b>${esc(shown)}</b><i style="height:${height}px"></i><span>${esc(row.label)}</span><span>${esc(row.date || "")}</span></div>`;
+    })
+    .join("");
 }
 
 function shareWidth(value, full) {
@@ -680,6 +742,7 @@ class EnvertechInverterCard extends HTMLElement {
       this._today = "";
       this._todayMeta = null;
       this._days = [];
+      this._month = [];
       this._legend = "";
       this._combinedPeak = null;
       this._historyKey = "";
@@ -857,6 +920,14 @@ class EnvertechInverterCard extends HTMLElement {
     });
   }
 
+  _shownPanels(device) {
+    if (!device) {
+      return [];
+    }
+    const hass = this._hass;
+    return livePanels(device.panels, (panel) => num(hass.states[panel.power]) !== null);
+  }
+
   _inputName(device, index) {
     const stored = this._config && this._config.inputs && device && this._config.inputs[device.id];
     const custom = stored && stored[index];
@@ -900,6 +971,7 @@ class EnvertechInverterCard extends HTMLElement {
     this._today = "";
     this._todayMeta = null;
     this._days = [];
+    this._month = [];
     this._legend = "";
     this._combinedPeak = null;
     this._signature = "";
@@ -936,9 +1008,9 @@ class EnvertechInverterCard extends HTMLElement {
     const device = view.device;
     const lang = language(this._hass);
     const signature = view.overview
-      ? `all:${lang}:${view.devices.map((item) => item.id).join(",")}:${this._spark || ""}:${(this._days || []).length}`
+      ? `all:${lang}:${view.devices.map((item) => item.id).join(",")}:${this._spark || ""}:${(this._days || []).length}:${(this._month || []).length}`
       : device
-        ? `${device.id}:${lang}:${device.panels.length}:${this._spark || ""}:${(this._days || []).length}`
+        ? `${device.id}:${lang}:${this._shownPanels(device).length}:${this._spark || ""}:${(this._days || []).length}:${(this._month || []).length}`
         : "empty";
     if (signature !== this._signature || !this.shadowRoot.querySelector("ha-card")) {
       this._signature = signature;
@@ -952,7 +1024,7 @@ class EnvertechInverterCard extends HTMLElement {
     const overview = Boolean(view && view.overview);
     const device = view && view.device;
     const devices = (view && view.devices) || this._deviceList();
-    const panels = !overview && device ? device.panels : [];
+    const panels = !overview && device ? this._shownPanels(device) : [];
     const sources = overview ? devices : panels;
     const sourceHtml = sources
       .map((source, index) => {
@@ -960,7 +1032,8 @@ class EnvertechInverterCard extends HTMLElement {
         const entity = overview ? source.map.total_power || "" : source.power || "";
         const icon = overview ? "mdi:solar-power" : "mdi:solar-panel";
         const jump = overview ? ` data-device="${esc(source.id)}"` : "";
-        return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span><strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
+        const cap = overview ? `<span class="cap" data-slot="pcap-${index}" hidden></span>` : "";
+        return `<button type="button" class="src"${jump} data-entity="${esc(entity)}" style="--c:${color}"><ha-icon icon="${icon}"></ha-icon><span class="src-main"><span class="src-line"><span class="src-name" data-slot="plabel-${index}"></span>${cap}<strong data-slot="power-${index}"></strong></span><span class="track"><span class="fill" data-slot="bar-${index}"></span></span></span></button>`;
       })
       .join("");
     const detailHtml = panels
@@ -1010,6 +1083,8 @@ class EnvertechInverterCard extends HTMLElement {
         .src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
         .src-line { align-items: baseline; gap: 8px; min-width: 0; }
         .src-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+        .cap { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent); color: var(--secondary-text-color); font-size: 0.68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .cap[hidden] { display: none; }
         .src strong, .rows strong, .phead strong { margin-left: auto; font-variant-numeric: tabular-nums; }
         .track { display: block; height: 3px; border-radius: 99px; background: color-mix(in srgb, var(--c) 22%, transparent); }
         .fill { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--c); }
@@ -1061,6 +1136,11 @@ class EnvertechInverterCard extends HTMLElement {
         .today { position: relative; }
         .badge { position: absolute; top: 10px; right: 12px; background: var(--accent); color: #241a04; border-radius: 999px; padding: 3px 8px; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
         .days { display: flex; align-items: flex-end; gap: 6px; height: 148px; }
+        .monthbox { position: relative; }
+        .days.month { height: 112px; gap: 2px; }
+        .days.month .day { gap: 2px; }
+        .days.month b, .days.month .day span + span { display: none; }
+        .days.month .day i { max-width: none; }
         .day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; font-size: 0.66rem; color: var(--secondary-text-color); text-align: center; cursor: default; }
         .day b { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
         .day i { display: block; width: 100%; max-width: 18px; border-radius: 99px; background: linear-gradient(180deg, #ffc14d, #f08c00); }
@@ -1130,6 +1210,7 @@ class EnvertechInverterCard extends HTMLElement {
                 <section class="tile today"><h3><ha-icon icon="mdi:chart-areaspline"></ha-icon>${esc(t(hass, "todayChart"))}</h3><strong class="badge" data-slot="todaybadge"></strong><div data-slot="todaychart"></div></section>
                 <section class="tile"><h3><ha-icon icon="mdi:chart-bar"></ha-icon>${esc(t(hass, "days"))}</h3><div class="days" data-slot="days"></div></section>
               </div>
+              <section class="tile monthbox"><h3><ha-icon icon="mdi:calendar-month"></ha-icon>${esc(t(hass, "monthChart"))}</h3><strong class="badge" data-slot="monthbadge" hidden></strong><div class="days month" data-slot="monthdays"></div></section>
               ${panels.length ? `<div class="foldbar"><h3><ha-icon icon="mdi:solar-panel"></ha-icon>${esc(t(hass, "panels"))}</h3><button type="button" class="textbtn" data-slot="fold">${esc(t(hass, "expand"))}</button></div><div class="pcards">${detailHtml}</div>` : ""}
               ${overview ? "" : `<div class="control"><div class="who"><ha-icon icon="mdi:tune-variant"></ha-icon><span>${esc(t(hass, "control"))}</span></div><label><span class="kicker"><ha-icon icon="mdi:speedometer"></ha-icon>${esc(t(hass, "limit"))}</span><select data-slot="limit"></select></label></div>`}
               </div>`
@@ -1320,6 +1401,13 @@ class EnvertechInverterCard extends HTMLElement {
       devices.forEach((item, index) => {
         this._setText(`plabel-${index}`, item.name);
         this._setText(`power-${index}`, pretty(hass, item.map.total_power));
+        const cap = this.shadowRoot.querySelector(`[data-slot="pcap-${index}"]`);
+        if (cap) {
+          const text = pretty(hass, item.map.power_limit);
+          cap.textContent = text;
+          cap.hidden = text === "—";
+          cap.title = t(hass, "limit");
+        }
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(hass.states[item.map.total_power]);
         if (bar) {
@@ -1331,7 +1419,7 @@ class EnvertechInverterCard extends HTMLElement {
         }
       });
     } else {
-      device.panels.forEach((panel, index) => {
+      this._shownPanels(device).forEach((panel, index) => {
         const state = hass.states[panel.power];
         const label = this._inputName(device, index);
         this._setText(`plabel-${index}`, label);
@@ -1365,24 +1453,24 @@ class EnvertechInverterCard extends HTMLElement {
     const days = this.shadowRoot.querySelector("[data-slot='days']");
     if (days) {
       const rows = this._days || [];
-      const lang = language(hass);
-      let daysHtml = `<p class="muted">${esc(t(hass, "noHistory"))}</p>`;
-      if (rows.length) {
-        const max = Math.max(...rows.map((row) => row.value), 0.01);
-        daysHtml = rows
-          .map((row) => {
-            const height = Math.max(8, (Math.max(row.value, 0) / max) * 96);
-            const digits = Math.abs(row.value) >= 10 ? 0 : 1;
-            const shown = row.value.toLocaleString(lang, {
-              minimumFractionDigits: digits,
-              maximumFractionDigits: digits,
-            });
-            const tip = `${row.label} ${row.date || ""}`.trim();
-            return `<div class="day" data-tip="${esc(tip)}" data-value="${esc(`${shown} kWh`)}"><b>${esc(shown)}</b><i style="height:${height}px"></i><span>${esc(row.label)}</span><span>${esc(row.date || "")}</span></div>`;
-          })
-          .join("");
-      }
-      this._setHtml(days, daysHtml);
+      this._setHtml(days, rows.length ? dayBars(rows, language(hass)) : `<p class="muted">${esc(t(hass, "noHistory"))}</p>`);
+    }
+    const monthDays = this.shadowRoot.querySelector("[data-slot='monthdays']");
+    const monthRows = this._month || [];
+    if (monthDays) {
+      this._setHtml(
+        monthDays,
+        monthRows.length ? dayBars(monthRows, language(hass)) : `<p class="muted">${esc(t(hass, "noHistory"))}</p>`
+      );
+    }
+    const monthBadge = this.shadowRoot.querySelector("[data-slot='monthbadge']");
+    if (monthBadge) {
+      const total = monthRows.reduce((sum, row) => sum + (Number(row.value) || 0), 0);
+      const entity = overview
+        ? firstEntity(devices, "energy_monthly") || firstEntity(devices, "energy_daily")
+        : map.energy_monthly || map.energy_daily;
+      monthBadge.textContent = monthRows.length ? formatLike(hass, entity, total) : "";
+      monthBadge.hidden = !monthRows.length;
     }
     const limit = this.shadowRoot.querySelector("[data-slot='limit']");
     if (limit && !this._selectLock && map.power_limit) {
@@ -1591,7 +1679,7 @@ class EnvertechInverterCard extends HTMLElement {
     }
     const powerIds = overview
       ? devices.map((item) => item.map.total_power).filter(Boolean)
-      : [view.device.map.total_power, ...view.device.panels.map((panel) => panel.power).filter(Boolean).slice(0, 6)].filter(Boolean);
+      : [view.device.map.total_power, ...this._shownPanels(view.device).map((panel) => panel.power).filter(Boolean).slice(0, 6)].filter(Boolean);
     const dailyIds = devices.map((item) => item.map.energy_daily).filter(Boolean);
     const totalIds = devices.map((item) => item.map.total_energy).filter(Boolean);
     const key = `${overview ? "all" : view.device.id}|${powerIds.join(",")}|${dailyIds.join(",")}|${totalIds.join(",")}`;
@@ -1607,6 +1695,7 @@ class EnvertechInverterCard extends HTMLElement {
       this._today = "";
       this._todayMeta = null;
       this._days = [];
+      this._month = [];
       this._legend = "";
       this._combinedPeak = null;
       this._signature = "";
@@ -1706,9 +1795,11 @@ class EnvertechInverterCard extends HTMLElement {
       );
     }
     if (totalIds.length) {
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      start.setDate(start.getDate() - 6);
+      const week = new Date();
+      week.setHours(0, 0, 0, 0);
+      week.setDate(week.getDate() - 6);
+      const month = monthSoFar(new Date());
+      const start = week < month.start ? week : month.start;
       jobs.push(
         hass
           .callWS({
@@ -1744,27 +1835,19 @@ class EnvertechInverterCard extends HTMLElement {
             }
             if (!any) {
               this._days = [];
+              this._month = [];
               return;
             }
-            const origin = new Date();
-            origin.setHours(0, 0, 0, 0);
-            origin.setDate(origin.getDate() - 6);
             const lang = language(hass);
-            this._days = Array.from({ length: 7 }, (_, index) => {
-              const when = new Date(origin);
-              when.setDate(origin.getDate() + index);
-              return {
-                label: when.toLocaleDateString(lang, { weekday: "short" }),
-                date: when.toLocaleDateString(lang, { day: "2-digit", month: "2-digit" }),
-                value: buckets.get(when.getTime()) || 0,
-              };
-            });
+            this._days = daySeries(week, 7, buckets, lang, true);
+            this._month = daySeries(month.start, month.count, buckets, lang, false);
           })
           .catch(() => {
             if (this._historyKey !== key) {
               return;
             }
             this._days = [];
+            this._month = [];
           })
       );
     }
@@ -1951,8 +2034,7 @@ if (!window.customCards.some((card) => card.type === "envertech-inverter-card"))
   window.customCards.push({
     type: "envertech-inverter-card",
     name: "Envertech Inverter",
-    description:
-      "Live power, panels, earnings and the power limit for an Envertech inverter. Several inverters open on a combined overview.",
+    description: TEXT[languageCode(typeof navigator !== "undefined" ? navigator.language : "en")].cardDescription,
     preview: true,
     documentationURL: "https://github.com/JImmyB0nes/Envertech_local",
   });

@@ -18,7 +18,7 @@ CONF_PRICE_PER_KWH = "price_per_kwh"
 
 EMETER_TYPE_LABELS = {
     0: "none",
-    1: "single-phase",
-    3: "three-phase",
+    1: "single_phase",
+    3: "three_phase",
 }
-MI_PHASE_LABELS = {0: "not set", 1: "A", 2: "B", 3: "C"}
+MI_PHASE_LABELS = {0: "not_set", 1: "A", 2: "B", 3: "C"}

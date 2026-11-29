@@ -85,6 +85,52 @@ def test_bars_and_gauge_use_the_rated_watts() -> None:
     assert result.stdout.strip() == "15.25|17.07|0|100|8000|2000"
 
 
+def test_card_hides_inputs_without_live_power() -> None:
+    """Ghost inputs stay in the registry, but the card drops them while others report."""
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "const panels = [0,1,2,3,4,5,6,7,8,9,10,11,12].map((i) => ({i}));"
+        "const live = new Set([0,1,2,3]);"
+        "const shown = livePanels(panels, (panel) => live.has(panel.i));"
+        "const offline = livePanels(panels, () => false);"
+        "console.log([shown.map((p) => p.i).join(','), offline.length].join('|'));"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "0,1,2,3|13"
+
+
+def test_overview_row_shows_each_power_limit() -> None:
+    """The combined view labels every inverter with the limit that is set."""
+    text = CARD.read_text(encoding="utf-8")
+    assert 'data-slot="pcap-${index}"' in text
+    assert "item.map.power_limit" in text
+    assert "cap.hidden = text === \"—\"" in text
+
+
+def test_month_bars_cover_each_day_so_far() -> None:
+    """The month chart is one bar per day from the 1st through today."""
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "const now = new Date(2026, 10, 29, 15, 0, 0);"
+        "const month = monthSoFar(now);"
+        "const buckets = new Map([[new Date(2026, 10, 2).setHours(0,0,0,0), 1.5]]);"
+        "const rows = daySeries(month.start, month.count, buckets, 'de', false);"
+        "console.log([month.count, rows.length, rows[0].label, rows[1].value, rows[28].label].join('|'));"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "29|29|1|1.5|29"
+
+
 def test_register_card_serves_the_module_once() -> None:
     """Setup adds one static path and one extra module URL."""
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager

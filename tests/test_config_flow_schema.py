@@ -79,13 +79,42 @@ def _install_ha_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     components.network = network
     core = types.ModuleType("homeassistant.core")
     core.callback = lambda func: func
+    helpers = types.ModuleType("homeassistant.helpers")
+    helpers.__path__ = []
+    selector = types.ModuleType("homeassistant.helpers.selector")
+
+    class _SelectSelectorMode:
+        DROPDOWN = "dropdown"
+
+    class _SelectSelector:
+        def __init__(self, config: dict) -> None:
+            self.config = config
+
+        def __call__(self, data: Any) -> Any:
+            values = [
+                option["value"] if isinstance(option, dict) else option
+                for option in self.config["options"]
+            ]
+            if data not in values:
+                raise vol.Invalid("invalid choice")
+            return data
+
+        def serialize(self) -> dict:
+            return {"selector": {"select": self.config}}
+
+    selector.SelectSelector = _SelectSelector
+    selector.SelectSelectorMode = _SelectSelectorMode
+    helpers.selector = selector
     ha.config_entries = config_entries
+    ha.helpers = helpers
     for name, mod in {
         "homeassistant": ha,
         "homeassistant.config_entries": config_entries,
         "homeassistant.const": const,
         "homeassistant.data_entry_flow": data_entry_flow,
         "homeassistant.core": core,
+        "homeassistant.helpers": helpers,
+        "homeassistant.helpers.selector": selector,
         "homeassistant.components": components,
         "homeassistant.components.network": network,
     }.items():
@@ -135,9 +164,23 @@ def _new_flow(module) -> Any:
     return flow
 
 
+def _custom_serializer(schema: Any) -> Any:
+    serialize = getattr(schema, "serialize", None)
+    if callable(serialize):
+        return serialize()
+    return voluptuous_serialize.UNSUPPORTED
+
+
 def _assert_serialisable(result: dict) -> None:
     assert result["type"] == "form"
-    voluptuous_serialize.convert(result["data_schema"])
+    voluptuous_serialize.convert(result["data_schema"], custom_serializer=_custom_serializer)
+
+
+def _ip_selector(result: dict) -> Any:
+    for key, value in result["data_schema"].schema.items():
+        if getattr(key, "schema", None) == "ip_address":
+            return value
+    raise AssertionError("ip field missing")
 
 
 DEVICE = {"ip": "192.168.1.50", "serial_number": "9A1B2C3D"}
@@ -147,6 +190,16 @@ def test_user_step_form_is_serialisable(monkeypatch: pytest.MonkeyPatch) -> None
     module, _ = _load_config_flow(monkeypatch, [DEVICE])
     result = asyncio.run(_new_flow(module).async_step_user())
     _assert_serialisable(result)
+    selector = _ip_selector(result)
+    assert selector.config["translation_key"] == "discovered_inverter"
+    assert selector.config["options"][0] == {
+        "value": DEVICE["ip"],
+        "label": "192.168.1.50 — 9A1B2C3D",
+    }
+    assert selector.config["options"][-1] == {"value": "manual", "label": "manual"}
+    assert result["description_placeholders"]["discovered_devices"] == (
+        "192.168.1.50 — 9A1B2C3D"
+    )
 
 
 def test_user_step_form_is_serialisable_without_devices(
@@ -155,6 +208,10 @@ def test_user_step_form_is_serialisable_without_devices(
     module, _ = _load_config_flow(monkeypatch, [])
     result = asyncio.run(_new_flow(module).async_step_user())
     _assert_serialisable(result)
+    assert _ip_selector(result).config["options"] == [
+        {"value": "manual", "label": "manual"}
+    ]
+    assert result["description_placeholders"]["discovered_devices"] == "—"
 
 
 def test_manual_step_form_is_serialisable(monkeypatch: pytest.MonkeyPatch) -> None:
