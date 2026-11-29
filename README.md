@@ -40,6 +40,8 @@
 
 Integration domain: `envertech_inverter`. Home Assistant reads the inverter over TCP on your local network. No cloud account is required.
 
+The frame layout and a read-only script that prints a full inverter reply are in [protocol/README.md](protocol/README.md).
+
 ---
 
 ## ✨ Features
