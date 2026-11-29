@@ -35,15 +35,22 @@
       "already_configured": "This inverter is already configured"
     }
   },
+  "selector": {
+    "discovered_inverter": {
+      "options": {
+        "manual": "Manual entry"
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "input_voltage": { "name": "Input voltage" },
-      "power": { "name": "Power" },
-      "energy": { "name": "Energy" },
-      "temperature": { "name": "Temperature" },
-      "grid_voltage": { "name": "Grid voltage" },
-      "frequency": { "name": "Frequency" },
-      "module_serial": { "name": "Module serial number" },
+      "input_voltage": { "name": "Input {index} voltage" },
+      "power": { "name": "Input {index} power" },
+      "energy": { "name": "Input {index} energy" },
+      "temperature": { "name": "Input {index} temperature" },
+      "grid_voltage": { "name": "Input {index} grid voltage" },
+      "frequency": { "name": "Input {index} frequency" },
+      "module_serial": { "name": "Input {index} serial number" },
       "firmware_version": { "name": "Firmware version" },
       "total_energy": { "name": "Total energy" },
       "total_power": { "name": "Total power" },
@@ -51,12 +58,25 @@
       "energy_monthly": { "name": "Monthly energy" },
       "energy_yearly": { "name": "Yearly energy" },
       "peak_power_daily": { "name": "Peak power today" },
+      "panel_peak_power_daily": { "name": "Input {index} peak today" },
       "max_power": { "name": "Maximum power" },
       "power_percentage": { "name": "Power utilisation" },
       "earnings_total": { "name": "Total earnings" },
       "earnings_today": { "name": "Earnings today" },
-      "emeter_type": { "name": "Energy meter type" },
-      "mi_phase": { "name": "Measured phase" }
+      "emeter_type": {
+        "name": "Energy meter type",
+        "state": {
+          "none": "None",
+          "single_phase": "Single-phase",
+          "three_phase": "Three-phase"
+        }
+      },
+      "mi_phase": {
+        "name": "Measured phase",
+        "state": {
+          "not_set": "Not set"
+        }
+      }
     },
     "select": {
       "power_limit": { "name": "Power limit" }

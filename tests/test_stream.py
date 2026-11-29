@@ -93,6 +93,47 @@ def test_yields_only_real_data_and_polls() -> None:
     assert requests == [REQUEST] * 3
 
 
+def test_one_read_with_two_frames_yields_two_updates() -> None:
+    """A read that carries two live frames must not be parsed as one long frame."""
+    protocol = load("protocol")
+    command = load("command")
+    frame = protocol.build_inverter_command(SN, 4177, payload=bytes(138))
+
+    async def handler(reader, writer):
+        await reader.read(len(REQUEST))
+        writer.write(frame + frame)
+        await writer.drain()
+        while await reader.read(100):
+            pass
+
+    async def main():
+        server, port = await _server(handler)
+        async with server:
+            got = []
+            async with contextlib.aclosing(
+                stream.stream_inverter(
+                    "127.0.0.1",
+                    port,
+                    SN,
+                    build_request=build_request,
+                    build_break=build_break,
+                    parse=protocol.parse_inverter_response,
+                    split=command.split_frames,
+                    interval=0.05,
+                )
+            ) as gen:
+                async for data in gen:
+                    got.append(sorted(key for key in data if key[:1].isdigit() and key.endswith("_power")))
+                    if len(got) == 2:
+                        break
+            return got
+
+    assert asyncio.run(asyncio.wait_for(main(), 5)) == [
+        ["0_power", "1_power", "2_power", "3_power"],
+        ["0_power", "1_power", "2_power", "3_power"],
+    ]
+
+
 def test_peer_close_raises_instead_of_freezing_event_loop() -> None:
     ticks = 0
 

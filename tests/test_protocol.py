@@ -76,6 +76,29 @@ def test_tx_encoding_is_uppercase_ascii_hex() -> None:
     assert protocol.encode_tx(bytes([0x68, 0x00, 0x16, 0x0A])) == b"6800160A"
 
 
+def test_three_glued_live_frames_are_not_thirteen_panels() -> None:
+    """Three 4-panel frames in one buffer are 13 panels if parsed as one frame.
+
+    That is how an inverter ended up with Eingang 1–13. Each frame on its own
+    still describes four panels.
+    """
+    command = load("command")
+    one = protocol.build_inverter_command(SN, 4177, payload=bytes(138))
+    assert len(one) == 150
+    glued = one + one + one
+    _data, naive_count, _code = protocol.parse_inverter_response(list(glued))
+    assert naive_count == 13
+    frames, rest = command.split_frames(glued)
+    assert rest == b""
+    assert len(frames) == 3
+    for frame in frames:
+        data, count, code = protocol.parse_inverter_response(list(frame))
+        assert code == 4177
+        assert count == 4
+        assert "0_power" in data
+        assert "4_power" not in data
+
+
 def test_invalid_input_yields_empty_frame_instead_of_raising() -> None:
     assert protocol.build_inverter_request("1234567") == b""
     assert protocol.build_inverter_request("ZZZZZZZZ") == b""

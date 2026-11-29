@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.9] - 2026-11-29
+
+### Fixed
+
+- A single TCP read that contains more than one inverter frame is no longer
+  parsed as one long frame. The extra bytes were registered as further
+  inputs, so an inverter could show 5 or 13 inputs instead of the 4 or 2 it
+  actually has. The card also hides an input that has no live power while
+  the others are reporting.
+
+### Added
+
+- The combined overview shows each inverter's power limit beside its name.
+  The number on the right stays the live output.
+- A bar for each day of the current month sits under the daily yield and the
+  last seven days. The badge is the month's total. Hover a bar for that day.
+
+### Changed
+
+- Setup, entity names and diagnostic states follow the selected language
+  (English, German and Polish). The manual-entry choice, each input sensor
+  (for example "Eingang 1 Leistung") and the energy-meter states are no longer
+  fixed English. The two diagnostic sensors now report `single_phase`,
+  `three_phase` and `not_set`; the card picker uses the browser language.
+
 ## [1.5.8] - 2026-11-29
 
 ### Fixed

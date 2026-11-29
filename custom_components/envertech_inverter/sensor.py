@@ -158,12 +158,16 @@ DIAGNOSTIC_TYPES: tuple[SensorEntityDescription, ...] = (
     SensorEntityDescription(
         key="emeter_type",
         translation_key="emeter_type",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(EMETER_TYPE_LABELS.values()),
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
     SensorEntityDescription(
         key="mi_phase",
         translation_key="mi_phase",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(MI_PHASE_LABELS.values()),
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
@@ -222,8 +226,6 @@ PERIOD_KEYS = {"energy_daily", "energy_monthly", "energy_yearly"}
 PANEL_KEYS = tuple(description.key for description in SENSOR_TYPES)
 PANEL_DESCRIPTIONS = {description.key: description for description in SENSOR_TYPES}
 
-_PEAK_PANEL_LABEL = "Peak Power"
-
 
 def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
     """Device descriptor shared by every entity of one inverter."""
@@ -256,11 +258,7 @@ class InverterSensor(CoordinatorEntity[InverterSocketCoordinator], SensorEntity)
             self._attr_unique_id = (
                 f"{DEVICE_NAME}_{coordinator.sn}_P{module_index}_{description.key}"
             )
-            self._attr_name = (
-                f"P{module_index + 1} "
-                f"{description.translation_key.replace('_', ' ').title()}"
-            )
-            self._attr_has_entity_name = False
+            self._attr_translation_placeholders = {"index": str(module_index + 1)}
         else:
             self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_{description.key}"
 
@@ -384,15 +382,15 @@ class InverterPeakPowerSensor(
         super().__init__(coordinator)
         self.entity_description = PEAK_DESCRIPTION
         self._module_index = module_index
-        self._attr_translation_key = PEAK_DESCRIPTION.translation_key
         if module_index is None:
             self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_peak_power_daily"
+            self._attr_translation_key = PEAK_DESCRIPTION.translation_key
         else:
             self._attr_unique_id = (
                 f"{DEVICE_NAME}_{coordinator.sn}_P{module_index}_peak_power_daily"
             )
-            self._attr_name = f"P{module_index + 1} {_PEAK_PANEL_LABEL}"
-            self._attr_has_entity_name = False
+            self._attr_translation_key = "panel_peak_power_daily"
+            self._attr_translation_placeholders = {"index": str(module_index + 1)}
         self._peak: float | None = None
         self._peak_date: str | None = None
 

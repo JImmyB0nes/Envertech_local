@@ -35,15 +35,22 @@
       "already_configured": "Ten falownik jest już skonfigurowany"
     }
   },
+  "selector": {
+    "discovered_inverter": {
+      "options": {
+        "manual": "Wprowadzenie ręczne"
+      }
+    }
+  },
   "entity": {
     "sensor": {
-      "input_voltage": { "name": "Napięcie wejściowe" },
-      "power": { "name": "Moc" },
-      "energy": { "name": "Energia" },
-      "temperature": { "name": "Temperatura" },
-      "grid_voltage": { "name": "Napięcie sieci" },
-      "frequency": { "name": "Częstotliwość" },
-      "module_serial": { "name": "Numer seryjny modułu" },
+      "input_voltage": { "name": "Napięcie wejścia {index}" },
+      "power": { "name": "Moc wejścia {index}" },
+      "energy": { "name": "Energia wejścia {index}" },
+      "temperature": { "name": "Temperatura wejścia {index}" },
+      "grid_voltage": { "name": "Napięcie sieci wejścia {index}" },
+      "frequency": { "name": "Częstotliwość wejścia {index}" },
+      "module_serial": { "name": "Numer seryjny wejścia {index}" },
       "firmware_version": { "name": "Wersja oprogramowania" },
       "total_energy": { "name": "Całkowita energia" },
       "total_power": { "name": "Całkowita moc" },
@@ -51,12 +58,25 @@
       "energy_monthly": { "name": "Energia miesięczna" },
       "energy_yearly": { "name": "Energia roczna" },
       "peak_power_daily": { "name": "Maksymalna moc dnia" },
+      "panel_peak_power_daily": { "name": "Szczyt wejścia {index}" },
       "max_power": { "name": "Maksymalna moc" },
       "power_percentage": { "name": "Wykorzystanie mocy" },
       "earnings_total": { "name": "Przychód całkowity" },
       "earnings_today": { "name": "Przychód dzisiaj" },
-      "emeter_type": { "name": "Typ licznika energii" },
-      "mi_phase": { "name": "Zmierzona faza" }
+      "emeter_type": {
+        "name": "Typ licznika energii",
+        "state": {
+          "none": "Brak",
+          "single_phase": "Jednofazowy",
+          "three_phase": "Trójfazowy"
+        }
+      },
+      "mi_phase": {
+        "name": "Zmierzona faza",
+        "state": {
+          "not_set": "Nie ustawiono"
+        }
+      }
     },
     "select": {
       "power_limit": { "name": "Limit mocy" }

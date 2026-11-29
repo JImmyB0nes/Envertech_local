@@ -24,6 +24,7 @@ from .const import (
 )
 from .discovery import discover_devices
 from homeassistant.core import callback
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorMode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +71,27 @@ def _validate_ip(value: str) -> str:
 PORT_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
 
 PRICE_VALIDATOR = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+
+MANUAL_ENTRY = "manual"
+
+
+def _discovered_selector(devices: list[dict]) -> SelectSelector:
+    """Dropdown of discovered inverters plus the translated manual-entry choice."""
+    options: list[dict[str, str]] = [
+        {
+            "value": device["ip"],
+            "label": f"{device['ip']} — {device['serial_number']}",
+        }
+        for device in devices
+    ]
+    options.append({"value": MANUAL_ENTRY, "label": MANUAL_ENTRY})
+    return SelectSelector(
+        {
+            "options": options,
+            "mode": SelectSelectorMode.DROPDOWN,
+            "translation_key": "discovered_inverter",
+        }
+    )
 
 
 async def _async_source_ips(hass) -> list[str]:
@@ -134,7 +156,7 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             selected_ip = user_input[CONF_IP_ADDRESS]
 
-            if selected_ip == "manual":
+            if selected_ip == MANUAL_ENTRY:
                 return await self.async_step_manual()
 
             sn = ip_to_sn.get(selected_ip)
@@ -152,16 +174,11 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-        device_choices = {
-            d["ip"]: f"{d['ip']} — {d['serial_number']}" for d in filtered_devices
-        }
-        device_choices["manual"] = "Manual entry"
-
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_IP_ADDRESS): vol.In(device_choices),
+                    vol.Required(CONF_IP_ADDRESS): _discovered_selector(filtered_devices),
                     vol.Required(CONF_PORT, default=DEFAULT_PORT): PORT_VALIDATOR,
                 }
             ),
@@ -171,7 +188,7 @@ class InverterMonitorConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     f"{d['ip']} — {d['serial_number']}"
                     for d in self.discovered_devices
                 )
-                or "none"
+                or "—"
             },
         )
 
