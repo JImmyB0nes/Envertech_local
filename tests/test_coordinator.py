@@ -149,3 +149,26 @@ def test_stored_limit_code_follows_firmware_when_it_arrives() -> None:
 
     coord._handle_data({"firmware_version": "164/125", "total_power": 2.0})
     assert coord.power_limit == 2000
+
+
+def test_known_serial_decodes_the_limit_before_firmware() -> None:
+    """30719248 is an EVT1000 even while the data frame is still missing."""
+    coord = _make_coordinator()
+    coord.sn = "30719248"
+    coord._apply_limit_code(0x00)
+    assert coord.power_limit == 1000
+    coord._apply_limit_code(0x03)
+    assert coord.power_limit == 800
+    coord.power_limit = 1000
+    coord._apply_limit_code(0x06)
+    assert coord.power_limit == 1000
+
+    coord._handle_data({"firmware_version": "164/125", "total_power": 1.0})
+    assert coord.power_limit == 1000
+
+    large = _make_coordinator()
+    large.sn = "30852268"
+    large._apply_limit_code(0x00)
+    assert large.power_limit == 2000
+    large._handle_data({"firmware_version": "127/125", "total_power": 1.0})
+    assert large.power_limit == 2000

@@ -70,10 +70,13 @@ def load_integration():
     }
 
 
-def model_of(power, firmware: str | None) -> str:
+def model_of(power, firmware: str | None, serial: str | None = None) -> str:
     fn = getattr(power, "device_model", None)
     if callable(fn):
-        return str(fn(firmware))
+        try:
+            return str(fn(firmware, serial))
+        except TypeError:
+            return str(fn(firmware))
     if firmware == "127/125":
         return "EVT1000"
     if firmware == "164/125":
@@ -81,19 +84,25 @@ def model_of(power, firmware: str | None) -> str:
     return "Microinverter"
 
 
-def rated_of(power, firmware: str | None) -> int:
+def rated_of(power, firmware: str | None, serial: str | None = None) -> int:
     fn = getattr(power, "rated_watts", None)
     if callable(fn):
-        return int(fn(firmware))
+        try:
+            return int(fn(firmware, serial))
+        except TypeError:
+            return int(fn(firmware))
     return 1000 if firmware == "127/125" else 2000
 
 
-def watts_of(power, code: int | None, firmware: str | None) -> int | None:
+def watts_of(power, code: int | None, firmware: str | None, serial: str | None = None) -> int | None:
     fn = power.watts_for_code
     try:
-        return fn(code, firmware)
+        return fn(code, firmware, serial)
     except TypeError:
-        return fn(code)
+        try:
+            return fn(code, firmware)
+        except TypeError:
+            return fn(code)
 
 
 def pretty_mac(value: object) -> str | None:
@@ -227,7 +236,7 @@ def build_report(mods, *, ip: str, port: int, serial: str, identity: dict | None
     if status_frame:
         status_meta = frame_meta(protocol, status_frame)
         limit_code = protocol.status_limit_code(list(status_frame))
-        limit_watts = watts_of(power, limit_code, firmware_s)
+        limit_watts = watts_of(power, limit_code, firmware_s, serial)
     return {
         "ip": ip,
         "port": port,
@@ -235,8 +244,8 @@ def build_report(mods, *, ip: str, port: int, serial: str, identity: dict | None
         "mac": pretty_mac((identity or {}).get("mac")),
         "discovery_source": (identity or {}).get("source"),
         "firmware": firmware_s,
-        "model": model_of(power, firmware_s),
-        "rated_watts": rated_of(power, firmware_s),
+        "model": model_of(power, firmware_s, serial),
+        "rated_watts": rated_of(power, firmware_s, serial),
         "panels": panel_count,
         "control_code": control,
         "emeter_type": emeter_slug,

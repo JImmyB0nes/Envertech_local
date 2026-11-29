@@ -141,7 +141,7 @@ def test_parse_handles_ack_short_and_unknown_frames() -> None:
 
 
 def test_status_code_is_half_the_watts_on_evt1000() -> None:
-    """Byte 14 of 0x1006 is the shared wire code. Firmware picks the watts."""
+    """Byte 14 of 0x1006 is the wire code. Without a serial, firmware picks the watts."""
     raw = [0] * 16
     raw[4] = 0x10
     raw[5] = 0x06
@@ -154,6 +154,19 @@ def test_status_code_is_half_the_watts_on_evt1000() -> None:
     assert protocol.status_limit_code([0x10, 0x06]) is None
 
 
+def test_serial_overrides_firmware_on_the_status_code() -> None:
+    """A matching serial wins, including 800 W as 0x03 on an EVT1000."""
+    raw = [0] * 16
+    raw[4] = 0x10
+    raw[5] = 0x06
+    raw[14] = 0x00
+    assert protocol.parse_status_response(raw, "164/125", "30719248") == 1000
+    assert protocol.parse_status_response(raw, "127/125", "30852268") == 2000
+    raw[14] = 0x03
+    assert protocol.parse_status_response(raw, "164/125", "30719248") == 800
+    assert protocol.parse_status_response(raw, "127/125", "30852268") is None
+
+
 def test_ack_code_maps_600_w_differently_per_firmware() -> None:
     """0x01 is 1200 W on the EVT2000SE and 600 W on the EVT1000."""
     raw = [0] * 12
@@ -163,6 +176,9 @@ def test_ack_code_maps_600_w_differently_per_firmware() -> None:
     assert protocol.ack_limit_code(raw) == 0x01
     assert protocol.parse_power_control_ack(raw) == 1200
     assert protocol.parse_power_control_ack(raw, "127/125") == 600
+    raw[10] = 0x0D
+    assert protocol.parse_power_control_ack(raw, "164/125", "30719248") == 900
+    assert protocol.parse_power_control_ack(raw, "127/125", "30852268") is None
 
 
 def test_header_only_frame_has_no_panels_and_no_crash() -> None:

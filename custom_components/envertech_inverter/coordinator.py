@@ -133,7 +133,11 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         than assumed. Returns ``True`` only when the inverter confirms the
         exact value; on failure the previous limit stays in effect.
         """
-        code = code_for_watts(watts, self._firmware()) if watts is not None else None
+        code = (
+            code_for_watts(watts, self._firmware(), self._serial())
+            if watts is not None
+            else None
+        )
         if code is None:
             return False
         request = build_inverter_powercontrol_command(self.sn, code)
@@ -240,24 +244,29 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         version = self.data.get("firmware_version")
         return version if isinstance(version, str) else None
 
+    def _serial(self) -> str | None:
+        """Serial from the config entry. It is known before the first frame."""
+        serial = getattr(self, "sn", None)
+        return serial if isinstance(serial, str) else None
+
     def _apply_limit_code(self, code: int) -> None:
-        """Store the wire code and the watts it means on the current firmware."""
+        """Store the wire code and the watts it means on the active table."""
         self._power_limit_code = int(code)
-        watts = watts_for_code(self._power_limit_code, self._firmware())
+        watts = watts_for_code(self._power_limit_code, self._firmware(), self._serial())
         if watts is not None:
             self.power_limit = watts
 
     def _reread_power_limit(self) -> None:
-        """Decode the stored code again when the firmware string shows up.
+        """Decode the stored code again when the profile can change.
 
-        A status read can land before the first data frame. Code ``0x00`` is
-        then 2000 W. On an EVT1000 the same code is 1000 W, so the displayed
-        cap has to follow the firmware as soon as the stream reports it.
+        The serial is known from setup, so a matching serial already picks the
+        table before the first data frame. Firmware only changes the reading
+        when the serial has no table of its own.
         """
         code = getattr(self, "_power_limit_code", None)
         if code is None:
             return
-        watts = watts_for_code(code, self._firmware())
+        watts = watts_for_code(code, self._firmware(), self._serial())
         if watts is not None:
             self.power_limit = watts
 

@@ -110,14 +110,26 @@ EVT2000SE = "164/125"
 EVT1000_LIMITS = (300, 400, 600, 700, 720, 800, 820, 900, 1000)
 
 
-def test_evt1000_uses_half_the_watts_for_the_same_codes() -> None:
-    """600 W exists on both models and is a different wire code on each."""
+def test_evt1000_steps_follow_the_app_codes() -> None:
+    """600 W exists on both models and is a different wire code on each.
+
+    800 W and 900 W on the EVT1000 are 0x03 and 0x0D. 0x06 and 0x07 belong to
+    the 2000 W table and are not EVT1000 steps.
+    """
     assert power.code_for_watts(1000, EVT1000) == 0x00
     assert power.watts_for_code(0x00, EVT1000) == 1000
     assert power.code_for_watts(600, EVT1000) == 0x01
     assert power.code_for_watts(600, EVT2000SE) == 0x09
     assert power.code_for_watts(600) == 0x09
     assert power.watts_for_code(0x09, EVT1000) == 300
+    assert power.code_for_watts(800, EVT1000) == 0x03
+    assert power.code_for_watts(900, EVT1000) == 0x0D
+    assert power.watts_for_code(0x03, EVT1000) == 800
+    assert power.watts_for_code(0x0D, EVT1000) == 900
+    assert power.watts_for_code(0x06, EVT1000) is None
+    assert power.watts_for_code(0x07, EVT1000) is None
+    assert power.code_for_watts(800, EVT2000SE) == 0x0A
+    assert power.watts_for_code(0x06, EVT2000SE) == 1600
     for watts in EVT1000_LIMITS:
         assert power.watts_for_code(power.code_for_watts(watts, EVT1000), EVT1000) == watts
     assert power.code_for_watts(2000, EVT1000) is None
@@ -137,3 +149,52 @@ def test_device_model_follows_the_two_known_firmwares() -> None:
 def test_evt1000_limit_labels() -> None:
     assert power.limit_labels(EVT1000) == tuple(f"{watts} W" for watts in EVT1000_LIMITS)
     assert power.limit_options(EVT1000) == EVT1000_LIMITS
+
+
+def test_serial_profile_overrides_firmware() -> None:
+    """Digits 1 and 3 pick the table even before firmware arrives."""
+    assert power.device_model(None, "30719248") == "EVT1000"
+    assert power.device_model("164/125", "30719248") == "EVT1000"
+    assert power.rated_watts(None, "30719248") == 1000
+    assert power.rated_watts("164/125", "30719248") == 1000
+    assert power.code_for_watts(800, "164/125", "30719248") == 0x03
+    assert power.code_for_watts(900, None, "30719248") == 0x0D
+    assert power.watts_for_code(0x00, "164/125", "30719248") == 1000
+    assert power.watts_for_code(0x06, "127/125", "30719248") is None
+
+    assert power.device_model(None, "30852268") == "EVT2000SE"
+    assert power.device_model("127/125", "30852268") == "EVT2000SE"
+    assert power.rated_watts("127/125", "30852268") == 2000
+    assert power.code_for_watts(800, "127/125", "30852268") == 0x0A
+    assert power.watts_for_code(0x00, "127/125", "30852268") == 2000
+
+    assert power.device_model("127/125", "12345678") == "EVT1000"
+    assert power.rated_watts(None, "12345678") == 2000
+    assert power.code_for_watts(1000, None, "12345678") is None
+
+
+def test_other_serial_families_keep_their_own_top_step() -> None:
+    """0x00 is the top step of the family, which is not always 1000 or 2000."""
+    samples = {
+        "30400000": ("EVT400", 400),
+        "30500000": ("EVT800", 800),
+        "30600000": ("EVT2000SE", 2000),
+        "30900000": ("EVT500", 500),
+        "40000000": ("EVT1600", 1600),
+        "40100000": ("EVT1800", 1800),
+        "41234567": ("EVT2400", 2400),
+        "40300000": ("EVT350", 350),
+        "40400000": ("EVT410", 410),
+        "40500000": ("EVT450", 450),
+        "40600000": ("EVT2500", 2500),
+    }
+    for serial, (model, top) in samples.items():
+        assert power.device_model(None, serial) == model
+        assert power.rated_watts("164/125", serial) == top
+        assert power.watts_for_code(0x00, None, serial) == top
+        for watts in power.limit_options(None, serial):
+            code = power.code_for_watts(watts, None, serial)
+            assert power.watts_for_code(code, "127/125", serial) == watts
+    assert power.code_for_watts(2000, None, "41234567") == 0x04
+    assert power.code_for_watts(1600, None, "40100000") == 0x03
+    assert power.watts_for_code(0x08, None, "40600000") == 2400

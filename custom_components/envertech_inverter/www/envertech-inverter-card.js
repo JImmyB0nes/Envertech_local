@@ -42,6 +42,23 @@ const EVT1000_WATTS = 1000;
 const EVT1000_FIRMWARE = "127/125";
 const PANEL_WATTS = 500;
 
+// Same families as power.py: serial[0] + serial[2]. The last step is the rating.
+const LIMIT_PROFILES = {
+  "34": [150, 200, 300, 350, 360, 400],
+  "35": [300, 400, 600, 700, 720, 800],
+  "36": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800, 2000],
+  "37": [300, 400, 600, 700, 720, 800, 820, 900, 1000],
+  "38": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800, 2000],
+  "39": [150, 200, 300, 350, 360, 400, 410, 450, 500],
+  "40": [600, 800, 1200, 1400, 1440, 1600],
+  "41": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800],
+  "42": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800, 2000, 2400],
+  "43": [150, 200, 300, 350],
+  "44": [150, 200, 300, 350, 360, 400, 410],
+  "45": [150, 200, 300, 350, 360, 400, 410, 450],
+  "46": [600, 800, 1200, 1400, 1440, 1600, 1640, 1800, 2000, 2400, 2500],
+};
+
 const PANEL_COLORS = [
   "#3d8bfd",
   "#2f9e44",
@@ -478,7 +495,25 @@ function shareWidth(value, full) {
   return Math.min(100, (value / full) * 100);
 }
 
-function inverterWatts(firmware) {
+function profileKey(serial) {
+  const text = String(serial == null ? "" : serial).trim();
+  if (text.length < 3) {
+    return "";
+  }
+  const key = text.charAt(0) + text.charAt(2);
+  return Object.prototype.hasOwnProperty.call(LIMIT_PROFILES, key) ? key : "";
+}
+
+function serialFromUniqueId(uniqueId) {
+  const match = String(uniqueId || "").match(/_([0-9A-Fa-f]{8})_(?:P\d+_)?[a-z0-9_]+$/);
+  return match ? match[1] : "";
+}
+
+function inverterWatts(serial, firmware) {
+  const steps = LIMIT_PROFILES[profileKey(serial)];
+  if (steps) {
+    return steps[steps.length - 1];
+  }
   return firmware === EVT1000_FIRMWARE ? EVT1000_WATTS : INVERTER_WATTS;
 }
 
@@ -493,7 +528,10 @@ function firmwareOf(hass, device) {
 
 function ratedWatts(inverters, hass) {
   if (Array.isArray(inverters)) {
-    return inverters.reduce((sum, device) => sum + inverterWatts(firmwareOf(hass, device)), 0);
+    return inverters.reduce(
+      (sum, device) => sum + inverterWatts(device && device.serial, firmwareOf(hass, device)),
+      0
+    );
   }
   const count = Number.isFinite(inverters) && inverters > 0 ? inverters : 0;
   return count * INVERTER_WATTS;
@@ -958,8 +996,12 @@ class EnvertechInverterCard extends HTMLElement {
       const device = devices.find((item) => item.id === id);
       const map = {};
       const panels = new Map();
+      let serial = "";
       for (const entry of entries) {
         const uniqueId = entry.unique_id || "";
+        if (!serial) {
+          serial = serialFromUniqueId(uniqueId);
+        }
         const panel = panelKey(uniqueId);
         if (panel) {
           if (!panels.has(panel.index)) {
@@ -976,6 +1018,7 @@ class EnvertechInverterCard extends HTMLElement {
       return {
         id,
         name: (device && (device.name_by_user || device.name)) || "Envertech",
+        serial,
         map,
         panels: [...panels.entries()]
           .sort((a, b) => a[0] - b[0])
@@ -1569,7 +1612,7 @@ class EnvertechInverterCard extends HTMLElement {
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(hass.states[item.map.total_power]);
         if (bar) {
-          bar.style.width = `${shareWidth(value, inverterWatts(firmwareOf(hass, item)))}%`;
+          bar.style.width = `${shareWidth(value, inverterWatts(item.serial, firmwareOf(hass, item)))}%`;
         }
         const button = bar && bar.closest(".src");
         if (button) {

@@ -85,39 +85,50 @@ def test_bars_and_gauge_use_the_rated_watts() -> None:
     assert result.stdout.strip() == "15.25|17.07|0|100|8000|2000"
 
 
-def test_overview_rating_follows_each_inverter_firmware() -> None:
-    """One EVT1000 plus three EVT2000SE is 7000 W. Unknown firmware stays 2000 W."""
+def test_overview_rating_follows_each_inverter_serial() -> None:
+    """One EVT1000 plus three EVT2000SE is 7000 W. An unknown serial stays 2000 W."""
     text = CARD.read_text(encoding="utf-8")
     head = text[: text.index("class EnvertechInverterCard")]
     assert "ratedWatts(devices, hass)" in text
-    assert "inverterWatts(firmwareOf(hass, item))" in text
+    assert "inverterWatts(item.serial, firmwareOf(hass, item))" in text
+    assert "serialFromUniqueId" in text
     node = shutil.which("node")
     if not node:
         return
     script = (
         f"{head}\n"
         "const hass = {states: {"
-        "'sensor.a_fw': {state: '127/125'},"
+        "'sensor.a_fw': {state: '164/125'},"
         "'sensor.b_fw': {state: '164/125'},"
         "'sensor.c_fw': {state: 'unknown'},"
         "'sensor.d_fw': {state: 'unavailable'},"
         "}};"
-        "const devices = ['sensor.a_fw','sensor.b_fw','sensor.b_fw','sensor.b_fw']"
-        ".map((id) => ({map: {firmware_version: id}}));"
+        "const devices = ["
+        "{serial: '30719248', map: {firmware_version: 'sensor.a_fw'}},"
+        "{serial: '30852268', map: {firmware_version: 'sensor.b_fw'}},"
+        "{serial: '30852268', map: {firmware_version: 'sensor.b_fw'}},"
+        "{serial: '30852268', map: {firmware_version: 'sensor.b_fw'}},"
+        "];"
         "const unknown = [{map: {firmware_version: 'sensor.c_fw'}}];"
-        "const offline = [{map: {firmware_version: 'sensor.d_fw'}}];"
+        "const offline = [{serial: '', map: {firmware_version: 'sensor.d_fw'}}];"
         "console.log(["
-        "inverterWatts('127/125'),"
-        "inverterWatts('164/125'),"
-        "inverterWatts(''),"
+        "inverterWatts('30719248', '164/125'),"
+        "inverterWatts('30852268', '127/125'),"
+        "inverterWatts('', '127/125'),"
+        "inverterWatts('', ''),"
+        "inverterWatts('41234567', ''),"
         "ratedWatts(devices, hass),"
         "ratedWatts(unknown, hass),"
         "ratedWatts(offline, hass),"
         "ratedWatts(4),"
+        "serialFromUniqueId('Envertech API_30852268_firmware_version'),"
+        "serialFromUniqueId('Envertech API_30719248_P0_power'),"
         "].join('|'));"
     )
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "1000|2000|2000|7000|2000|2000|8000"
+    assert result.stdout.strip() == (
+        "1000|2000|1000|2000|2400|7000|2000|2000|8000|30852268|30719248"
+    )
 
 
 def test_card_hides_inputs_without_live_power() -> None:

@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.13] - 2026-11-29
+
+### Changed
+
+- Power-limit steps follow the inverter serial, the same way EnverView 4.1.23
+  does. The first and the third digit pick the table. A matching serial wins
+  over the firmware. Unknown serials keep the 2000 W table, except firmware
+  `127/125`, which still uses the EVT1000 table. The device model uses the
+  same rule. The full tables are in `protocol/README.md`.
+- The overview bar and the combined gauge use that serial rating. One EVT1000
+  and three EVT2000SE still add up to 7000 W. Each panel bar stays 500 W.
+  The gauge on a single inverter still follows the limit that is set.
+
+### Fixed
+
+- On an EVT1000, 800 W is wire code `0x03` and 900 W is `0x0D`. The previous
+  release mapped those two steps to `0x06` and `0x07`, which belong to the
+  2000 W table (1600 W and 1800 W). The codes come from EnverView 4.1.23.
+  Only the full-cap code `0x00` was read back from an inverter.
+
 ## [1.5.12] - 2026-11-29
 
 ### Added

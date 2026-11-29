@@ -23,7 +23,10 @@ def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
         identifiers={(DOMAIN, f"{DEVICE_NAME}_{coordinator.sn}")},
         name=f"{DEVICE_NAME} {coordinator.sn}",
         manufacturer=MANUFACTURER,
-        model=device_model(coordinator.data.get("firmware_version")),
+        model=device_model(
+            coordinator.data.get("firmware_version"),
+            getattr(coordinator, "sn", None),
+        ),
         sw_version=coordinator.data.get("firmware_version"),
     )
 

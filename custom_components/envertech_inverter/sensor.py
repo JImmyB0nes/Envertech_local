@@ -234,7 +234,10 @@ def _device_info(coordinator: InverterSocketCoordinator) -> DeviceInfo:
         identifiers={(DOMAIN, f"{DEVICE_NAME}_{coordinator.sn}")},
         name=f"{DEVICE_NAME} {coordinator.sn}",
         manufacturer=MANUFACTURER,
-        model=device_model(coordinator.data.get("firmware_version")),
+        model=device_model(
+            coordinator.data.get("firmware_version"),
+            getattr(coordinator, "sn", None),
+        ),
         sw_version=coordinator.data.get("firmware_version"),
     )
 
@@ -691,7 +694,10 @@ async def async_setup_entry(
                 device = get_by_identifier(identifier, entry.entry_id)
             else:
                 device = dev_reg.async_get_device(identifiers={identifier})
-            model = device_model(version if isinstance(version, str) else None)
+            model = device_model(
+                version if isinstance(version, str) else None,
+                coordinator.sn,
+            )
             if device and (device.sw_version != version or device.model != model):
                 dev_reg.async_update_device(
                     device.id, sw_version=version, model=model

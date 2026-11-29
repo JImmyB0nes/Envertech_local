@@ -154,30 +154,34 @@ def ack_limit_code(raw: list[int]) -> int | None:
     return _frame_code(raw, 10, CONTROL_POWER_CONTROL)
 
 
-def parse_status_response(raw: list[int], firmware: str | None = None) -> int | None:
+def parse_status_response(
+    raw: list[int], firmware: str | None = None, serial: str | None = None
+) -> int | None:
     """Return the currently set power limit in watts from a ``0x1006`` frame.
 
     The inverter replies to the status request (``0x1041``) with a 32-byte
     ``0x1006`` frame whose byte 14 is the watt code currently in effect. Byte
     10 of the same frame shape is always ``0x00`` and is *not* the code.
-    The same code is 2000 W on an EVT2000SE and 1000 W on an EVT1000, so
-    ``firmware`` selects the watt table.
+    ``serial`` picks the watt table. ``firmware`` is the fallback when the
+    serial has no table.
 
     ``None`` is returned for frames that are too short, carry a different
-    control code or hold a code this firmware does not describe, so a status
+    control code or hold a code this table does not describe, so a status
     read never raises and the entity simply keeps its last known value.
     """
-    return watts_for_code(status_limit_code(raw), firmware)
+    return watts_for_code(status_limit_code(raw), firmware, serial)
 
 
-def parse_power_control_ack(raw: list[int], firmware: str | None = None) -> int | None:
+def parse_power_control_ack(
+    raw: list[int], firmware: str | None = None, serial: str | None = None
+) -> int | None:
     """Return the watts confirmed by a ``0x1137`` acknowledgement frame.
 
     The inverter answers the power-limit command with the same control code and
     echoes the applied code in byte 10, so the reply can be verified against
     what was sent instead of trusting that the write went through.
     """
-    return watts_for_code(ack_limit_code(raw), firmware)
+    return watts_for_code(ack_limit_code(raw), firmware, serial)
 
 
 def _to_int16(byte1: int, byte2: int) -> int:
