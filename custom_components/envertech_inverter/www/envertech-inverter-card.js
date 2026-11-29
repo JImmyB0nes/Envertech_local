@@ -38,6 +38,8 @@ const REMEMBER_KEYS = new Set([
 const DAILY_KEYS = new Set(["energy_daily", "earnings_today", "peak_power_daily"]);
 
 const INVERTER_WATTS = 2000;
+const EVT1000_WATTS = 1000;
+const EVT1000_FIRMWARE = "127/125";
 const PANEL_WATTS = 500;
 
 const PANEL_COLORS = [
@@ -443,7 +445,23 @@ function shareWidth(value, full) {
   return Math.min(100, (value / full) * 100);
 }
 
-function ratedWatts(inverters) {
+function inverterWatts(firmware) {
+  return firmware === EVT1000_FIRMWARE ? EVT1000_WATTS : INVERTER_WATTS;
+}
+
+function firmwareOf(hass, device) {
+  const entity = device && device.map && device.map.firmware_version;
+  const state = entity && hass && hass.states ? hass.states[entity] : null;
+  if (!state || state.state === "unknown" || state.state === "unavailable") {
+    return "";
+  }
+  return state.state;
+}
+
+function ratedWatts(inverters, hass) {
+  if (Array.isArray(inverters)) {
+    return inverters.reduce((sum, device) => sum + inverterWatts(firmwareOf(hass, device)), 0);
+  }
   const count = Number.isFinite(inverters) && inverters > 0 ? inverters : 0;
   return count * INVERTER_WATTS;
 }
@@ -1346,7 +1364,7 @@ class EnvertechInverterCard extends HTMLElement {
         pill.classList.toggle("mix", false);
       }
     }
-    const cap = overview ? ratedWatts(devices.length) : num(hass.states[map.max_power]);
+    const cap = overview ? ratedWatts(devices, hass) : num(hass.states[map.max_power]);
     const width = power === null || !cap ? 0 : Math.max(0, Math.min(100, (power / cap) * 100));
     const needle = this.shadowRoot.querySelector("[data-slot='needle']");
     if (needle) {
@@ -1425,7 +1443,7 @@ class EnvertechInverterCard extends HTMLElement {
         const bar = this.shadowRoot.querySelector(`[data-slot="bar-${index}"]`);
         const value = num(hass.states[item.map.total_power]);
         if (bar) {
-          bar.style.width = `${shareWidth(value, INVERTER_WATTS)}%`;
+          bar.style.width = `${shareWidth(value, inverterWatts(firmwareOf(hass, item)))}%`;
         }
         const button = bar && bar.closest(".src");
         if (button) {

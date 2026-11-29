@@ -13,11 +13,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DEVICE_NAME, DOMAIN, MANUFACTURER
 from .coordinator import InverterSocketCoordinator
-from .power import LIMIT_OPTIONS, limit_labels, watts_from_label
+from .power import device_model, limit_labels, limit_options, watts_from_label
 
 _LOGGER = logging.getLogger(__name__)
-
-_OPTIONS_STR = limit_labels()
 
 
 async def async_setup_entry(
@@ -42,7 +40,11 @@ class PowerLimitSelect(
     def __init__(self, coordinator: InverterSocketCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{DEVICE_NAME}_{coordinator.sn}_power_limit"
-        self._attr_options = list(_OPTIONS_STR)
+
+    @property
+    def options(self) -> list[str]:
+        """Steps for this firmware. Unknown firmware keeps the 2000 W list."""
+        return list(limit_labels(self.coordinator.data.get("firmware_version")))
 
     @property
     def available(self) -> bool:
@@ -57,8 +59,9 @@ class PowerLimitSelect(
 
     async def async_select_option(self, option: str) -> None:
         """Apply a new limit and only report success when it is confirmed."""
+        firmware = self.coordinator.data.get("firmware_version")
         watts = watts_from_label(option)
-        if watts not in LIMIT_OPTIONS:
+        if watts not in limit_options(firmware if isinstance(firmware, str) else None):
             _LOGGER.error("Unsupported power limit option %r", option)
             return
         if await self.coordinator.async_set_power_limit(watts):
@@ -80,6 +83,6 @@ class PowerLimitSelect(
             identifiers={(DOMAIN, f"{DEVICE_NAME}_{self.coordinator.sn}")},
             name=f"{DEVICE_NAME} {self.coordinator.sn}",
             manufacturer=MANUFACTURER,
-            model="Microinverter",
+            model=device_model(self.coordinator.data.get("firmware_version")),
             sw_version=self.coordinator.data.get("firmware_version"),
         )
