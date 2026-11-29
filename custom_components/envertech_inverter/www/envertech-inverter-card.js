@@ -611,6 +611,7 @@ function multiChart(series, lang) {
         name: item.name,
         color: item.color,
         points: item.points,
+        panelIndex: item.panelIndex,
       })),
     },
   };
@@ -899,9 +900,9 @@ class EnvertechInverterCard extends HTMLElement {
     if (!view || view.overview || !view.device || !this._sparkMeta || !this._sparkMeta.series) {
       return;
     }
-    this._sparkMeta.series.forEach((item, index) => {
-      if (index > 0) {
-        item.name = this._inputName(view.device, index - 1);
+    this._sparkMeta.series.forEach((item) => {
+      if (item.panelIndex !== undefined) {
+        item.name = this._inputName(view.device, item.panelIndex);
       }
     });
     this._legend = this._sparkMeta.series
@@ -1634,6 +1635,7 @@ class EnvertechInverterCard extends HTMLElement {
                 color: index === 0 ? "#f6b21a" : PANEL_COLORS[(index - 1) % PANEL_COLORS.length],
                 wide: index === 0,
                 name: index === 0 ? t(hass, "total") : this._inputName(view.device, index - 1),
+                panelIndex: index === 0 ? undefined : index - 1,
                 points: thin(full[index], 160),
               }));
             }

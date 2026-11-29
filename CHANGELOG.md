@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.6] - 2026-11-29
+
+### Fixed
+
+- The chart legend and hover tooltip keep the right input names when a panel is
+  missing from the 24-hour curve. A panel that was offline for most of the day
+  drops out of the chart, and the remaining panels no longer shift onto the
+  wrong names.
+
 ## [1.5.5] - 2026-11-28
 
 ### Changed
