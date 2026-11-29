@@ -366,3 +366,34 @@ def test_manual_step_creates_entry(monkeypatch: pytest.MonkeyPatch) -> None:
         "unique_id": "AB12CD34",
         "port": 14889,
     }
+
+
+def test_probe_gives_the_status_read_more_than_one_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The status opcode answers on only part of the fresh connections.
+
+    ``command.exchange`` documents this and retries on its own. A probe that
+    passes ``retries=1`` reports a working inverter as unreachable, which is
+    what made manual setup fail on a gateway that answers slowly.
+    """
+    module, _ = _load_config_flow(monkeypatch, [])
+    seen: dict[str, object] = {}
+
+    async def _answers_on_the_second_try(*_args: object, **kwargs: object) -> bytes:
+        seen.update(kwargs)
+        return b""
+
+    monkeypatch.setattr(module, "exchange", _answers_on_the_second_try)
+    assert asyncio.run(module.probe_inverter("192.168.1.7", 14889, "AB12CD34"))
+    assert int(seen["retries"]) >= 2, "one attempt is not enough"
+
+
+def test_probe_reports_failure_without_raising(monkeypatch: pytest.MonkeyPatch) -> None:
+    module, _ = _load_config_flow(monkeypatch, [])
+
+    async def _boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(module, "exchange", _boom)
+    assert asyncio.run(module.probe_inverter("192.168.1.7", 14889, "AB12CD34")) is False

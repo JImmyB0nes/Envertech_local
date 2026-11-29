@@ -92,7 +92,8 @@ def test_overview_rating_follows_each_inverter_serial() -> None:
     text = CARD.read_text(encoding="utf-8")
     head = text[: text.index("class EnvertechInverterCard")]
     assert "ratedWatts(devices, hass)" in text
-    assert "inverterWatts(item.serial, firmwareOf(hass, item))" in text
+    assert "deviceRatedWatts(hass, item)" in text
+    assert "attributes.rated_power" in text, "the card must prefer the published rating"
     assert "serialFromUniqueId" in text
     node = shutil.which("node")
     if not node:

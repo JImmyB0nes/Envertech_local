@@ -54,6 +54,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self.port = port
         self.sn = sn
         self.data: dict = {}
+        self.data_revision = 0
         self.number_of_panels = 0
         self.connected = False
         self.last_error: str | None = None
@@ -234,6 +235,10 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
 
     @callback
     def _handle_data(self, update: dict) -> None:
+        # One counter per received packet. Derived entities fold a lifetime
+        # reading in exactly once per packet, so a state read that happens
+        # twice for the same packet cannot move a rollback streak.
+        self.data_revision = getattr(self, "data_revision", 0) + 1
         for key, val in update.items():
             self.data[key] = round(val, 2) if isinstance(val, float) else val
             self._stale_counters[key] = 0

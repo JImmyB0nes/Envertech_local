@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.17] - 2026-11-29
+
+### Fixed
+
+- The overview keeps its figures through the night. Counters (lifetime energy,
+  day, month, year, earnings) hold the last value they reported while the
+  inverter is offline instead of turning into dashes. Instantaneous values
+  (power, voltage, temperature, the day's peak, utilisation) still go
+  `unavailable`, because a stale reading would be a lie. The counters also keep
+  their value when a panel drops out of the stream rather than reporting a
+  missing reading as zero.
+- Manual setup no longer reports a working inverter as unreachable. The status
+  read answers on only part of the fresh connections, so the probe now makes a
+  few short attempts instead of one.
+- A lifetime reading is folded into the day, month, year and today's earnings
+  once per stream packet. Home Assistant reads a state more than once per
+  update, and the old code counted the rollback streak per read, so three reads
+  of one dip confirmed a counter reset that never happened.
+
+### Added
+
+- The power-limit sensor publishes the hardware rating of the model as
+  `rated_power`. The card uses it for the share-of-rated bars, so a new hardware
+  family added to `power.py` can no longer leave the card showing a wrong cap.
+
 ## [1.5.16] - 2026-11-29
 
 ### Fixed
