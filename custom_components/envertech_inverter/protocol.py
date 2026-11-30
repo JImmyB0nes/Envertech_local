@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 
-from .power import watts_for_code
+from .power import panel_limit, watts_for_code
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -248,13 +248,18 @@ def parse_module_data(raw: list[int], offset: dict[str, int]) -> dict[str, objec
 
 
 def parse_inverter_response(
-    raw: list[int],
+    raw: list[int], serial: str | None = None
 ) -> tuple[dict[str, object], int | None, int | None]:
     """Parse a raw response frame into ``(data, number_of_panels, control_code)``.
 
     Panel values are keyed ``"<index>_<key>"``. Totals are summed into
     ``total_power`` / ``total_energy``. Frames that carry no data (acknowledgements,
     unknown control codes) yield an empty dict.
+
+    With a ``serial`` of a known family, a frame carrying more inputs than the
+    hardware can have is dropped whole. Guessing which half is real would
+    publish wrong totals either way, and one such frame is what turned into
+    the 192.872 kWh jump on 29.11.
     """
     if not frame_checksum_ok(raw) or len(raw) < 22:
         return {}, None, None
@@ -292,6 +297,24 @@ def parse_inverter_response(
             blocks = [
                 (i, parsed) for i, parsed in blocks if parsed.get("mi_sn") != "0" * 8
             ]
+
+        # A frame that carries more inputs than the hardware can have is not
+        # half real panels: either half would publish wrong totals. With a
+        # serial of a known family the rating is known, so the whole frame is
+        # dropped and the next poll answers normally. This is the bound that
+        # keeps one concatenated reply from becoming 13 inputs and a 192.872
+        # kWh jump, and unlike dropping blocks by serial it cannot discard a
+        # real panel that happens to report a serial equal to another.
+        limit = panel_limit(serial)
+        if limit is not None and len(blocks) > limit:
+            _LOGGER.warning(
+                "Frame from %s carries %s inputs, the hardware has at most %s; "
+                "dropping the frame",
+                serial,
+                len(blocks),
+                limit,
+            )
+            return {}, None, control_code
 
         number_of_panels = len(blocks)
         for index, parsed in blocks:

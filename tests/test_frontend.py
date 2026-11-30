@@ -151,7 +151,53 @@ def test_card_hides_inputs_without_live_power() -> None:
         "console.log([shown.map((p) => p.i).join(','), offline.length, partial.map((p) => p.hardwareIndex).join(',')].join('|'));"
     )
     result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "0,1,2,3|13|0,2,3"
+    assert result.stdout.strip() == "0,1,2,3|0|0,2,3"
+
+
+def test_card_shows_nothing_when_no_input_reports() -> None:
+    """A silent inverter must not make the input count follow the registry.
+
+    Until 1.5.19 the card fell back to every registered panel once none of
+    them answered. A phantom that only ever existed in the entity registry
+    then showed up every night and disappeared at sunrise, which looked like
+    an intermittent fault. Showing nothing is the honest answer while the box
+    is dark.
+    """
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "const panels = [0,1,2,3,4,5,6,7,8,9,10,11,12].map((i) => ({i}));"
+        "console.log(livePanels(panels, () => false).length);"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "0"
+
+
+def test_panel_index_survives_a_gap_in_the_registry() -> None:
+    """A removed panel must not renumber the ones after it.
+
+    Panels are built from a Map keyed by the registry index, so a gap from a
+    deleted input shifts the array position of everything behind it. The card
+    carries the registry index along as ``panelIndex`` and prefers it, so the
+    name, colour and chart series of an input stay on that input.
+    """
+    text = CARD.read_text(encoding="utf-8")
+    head = text[: text.index("class EnvertechInverterCard")]
+    node = shutil.which("node")
+    if not node:
+        return
+    script = (
+        f"{head}\n"
+        "const panels = [{panelIndex: 0}, {panelIndex: 1}, {panelIndex: 3}];"
+        "const shown = livePanels(panels, () => true);"
+        "console.log(shown.map((p) => p.hardwareIndex).join(','));"
+    )
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "0,1,3"
 
 
 def test_overview_row_shows_each_power_limit() -> None:

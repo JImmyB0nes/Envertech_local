@@ -4,6 +4,37 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.19] - 2026-11-30
+
+### Fixed
+
+- A panel that stopped answering stays gone. Setup merged the entity registry
+  into the panels the inverter currently reports, so every input ever seen was
+  re-created on every restart. One frame with thirteen inputs had registered
+  nine phantoms and they came back for the life of the entry, which is why
+  removing them from the registry and restarting did not help. Live data now
+  wins, and the registry is only the fallback for a device that is silent at
+  setup, where its counters still need their entities.
+- A silent inverter no longer shows every registered input. The card fell back
+  to the whole registry when no panel answered, so the input count followed
+  whatever had ever been registered and phantom tiles appeared every night and
+  vanished at sunrise. Nothing answering now means nothing shown.
+- A frame carrying more inputs than the hardware can have is dropped whole.
+  One input contributes 500 W, so a 2000 W box has at most four. Guessing which
+  half of a doubled reply is real would publish wrong totals either way, and
+  one such frame is what turned into the 192.872 kWh jump. No limit is applied
+  for a serial of an unknown family, so a real panel is never dropped over a
+  guess.
+- A removed panel no longer renumbers the ones after it. The card derived the
+  input number from the position in the array, so deleting an input shifted the
+  name, colour and chart series of every later one onto the wrong panel. The
+  registry index is carried along now and wins over the array position.
+- A registry call that never settles no longer leaves the card without devices
+  until it is mounted again.
+- A counter whose entity was deleted no longer reports its last value forever.
+- A rating published as text is read as a number instead of falling back to the
+  model profile.
+
 ## [1.5.18] - 2026-11-29
 
 ### Fixed

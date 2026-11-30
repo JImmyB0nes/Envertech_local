@@ -55,3 +55,26 @@ def test_panel_sensor_keys_from_unique_ids() -> None:
         (0, "input_voltage"),
         (1, "mi_sn"),
     }
+
+
+def test_live_data_wins_over_the_registry() -> None:
+    """A panel that no longer answers is not resurrected from the registry.
+
+    Until 1.5.19 the setup merged the registry into the live set, so every
+    panel ever registered came back on every restart. One frame carrying
+    thirteen inputs had registered nine phantoms, and they reappeared for the
+    rest of the life of the entry.
+    """
+    data = {"0_power": 100, "1_power": 100, "2_power": 100, "3_power": 100}
+    known = {(index, "power") for index in range(13)}
+    indices, keys = panels.panel_setup_selection(data, known, ("power",))
+    assert indices == {0, 1, 2, 3}
+    assert keys == {(index, "power") for index in range(4)}
+
+
+def test_registry_is_the_fallback_only_while_the_inverter_is_silent() -> None:
+    """With no data at all the known panels are kept, so counters survive."""
+    known = {(index, "power") for index in range(4)}
+    indices, keys = panels.panel_setup_selection({}, known, ("power",))
+    assert indices == {0, 1, 2, 3}
+    assert keys == known

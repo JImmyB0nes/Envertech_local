@@ -26,6 +26,10 @@ MODEL_EVT2000SE = "EVT2000SE"
 RATED_WATTS_EVT1000 = 1000
 RATED_WATTS_EVT2000SE = 2000
 
+# One input of a micro-inverter contributes this much. Used to bound how many
+# inputs a frame may plausibly carry.
+PANEL_WATTS = 500
+
 # Code, watts. Order is the app order. Families 3/6 and 3/8 share this table.
 _EVT2000_STEPS: tuple[tuple[int, int], ...] = (
     (0x09, 600),
@@ -240,6 +244,22 @@ def watts_for_code(
         if step_code == wanted:
             return watts
     return None
+
+
+def panel_limit(serial: str | None) -> int | None:
+    """Highest plausible number of inputs for this serial, or ``None`` if unknown.
+
+    Every step table tops out at the hardware rating, and one input contributes
+    500 W, so the rating divided by that is the number of inputs the box can
+    actually have. A frame claiming more is a corrupted or concatenated reply.
+
+    ``None`` means the serial matches no known family. Without that match the
+    rating is only a guess, and guessing wrong would drop real panels, so no
+    limit is applied then.
+    """
+    if _profile_key(serial) is None:
+        return None
+    return max(1, max(watts for _code, watts in _steps(None, serial)) // PANEL_WATTS)
 
 
 def limit_labels(firmware: str | None = None, serial: str | None = None) -> tuple[str, ...]:
