@@ -198,3 +198,25 @@ def test_other_serial_families_keep_their_own_top_step() -> None:
     assert power.code_for_watts(2000, None, "41234567") == 0x04
     assert power.code_for_watts(1600, None, "40100000") == 0x03
     assert power.watts_for_code(0x08, None, "40600000") == 2400
+
+
+def test_panel_limit_follows_the_hardware_rating() -> None:
+    """One input contributes 500 W, so the rating bounds the input count.
+
+    A 2000 W box can have four inputs, a 1000 W box two. A frame carrying more
+    is not half real panels, and guessing which half is real would publish a
+    wrong total either way.
+    """
+    assert power.panel_limit("30852268") == 4
+    assert power.panel_limit("30719248") == 2
+    assert power.panel_limit("30837672") == 4
+
+
+def test_panel_limit_stays_silent_for_an_unknown_serial() -> None:
+    """Without a known family the rating is only a guess.
+
+    Guessing wrong would drop real panels, so no limit is applied then.
+    """
+    assert power.panel_limit("99999999") is None
+    assert power.panel_limit(None) is None
+    assert power.panel_limit("") is None

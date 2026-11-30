@@ -44,6 +44,7 @@ from .panels import (
     panel_indices,
     panel_sensor_keys,
     panel_sensor_keys_from_unique_ids,
+    panel_setup_selection,
     panel_value,
 )
 from .period_energy import compute_period_energy, period_marker_for, restored_offset
@@ -776,10 +777,10 @@ async def async_setup_entry(
             InverterPeakPowerSensor(coordinator, module_index=index) for index in new
         ]
 
-    indices = panel_indices(coordinator.data) | {index for index, _ in known}
+    indices, keys = panel_setup_selection(coordinator.data, known, PANEL_KEYS)
     async_add_entities(
         _global_entities(coordinator)
-        + _panel_entities(known | panel_sensor_keys(coordinator.data, PANEL_KEYS))
+        + _panel_entities(keys)
         + _peak_panel_entities(indices)
     )
 

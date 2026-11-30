@@ -220,7 +220,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
             self.sn,
             build_request=build_inverter_request,
             build_break=build_inverter_break_command,
-            parse=parse_inverter_response,
+            parse=lambda raw: parse_inverter_response(raw, self.sn),
             split=split_frames,
             interval=self.poll_interval,
         )

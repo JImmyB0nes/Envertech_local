@@ -486,10 +486,13 @@ function livePanels(panels, isLive) {
   const list = Array.isArray(panels) ? panels : [];
   const tagged = list.map((panel, index) => {
     const base = panel && typeof panel === "object" ? panel : {};
-    return Object.assign({}, base, { hardwareIndex: index });
+    const known = Number.isInteger(base.panelIndex) ? base.panelIndex : index;
+    return Object.assign({}, base, { hardwareIndex: known });
   });
-  const live = tagged.filter((panel) => isLive(panel, panel.hardwareIndex));
-  return live.length ? live : tagged;
+  // Nothing answering means nothing to show. Falling back to the whole
+  // registry made the input count follow whatever was ever registered, so a
+  // phantom that only ever existed in the registry appeared every night.
+  return tagged.filter((panel) => isLive(panel, panel.hardwareIndex));
 }
 
 function rowMate(index, count) {
@@ -575,7 +578,10 @@ function inverterWatts(serial, firmware) {
 function ratedPowerOf(hass, device) {
   const entity = device && device.map && device.map.max_power;
   const state = entity && hass && hass.states ? hass.states[entity] : null;
-  const value = state && state.attributes ? state.attributes.rated_power : null;
+  const raw = state && state.attributes ? state.attributes.rated_power : null;
+  // A number published as a string must not silently fall back to the model
+  // profile, so a numeric text is read as a number here.
+  const value = typeof raw === "string" ? Number(raw.trim()) : raw;
   return Number.isFinite(value) ? Number(value) : null;
 }
 
@@ -1047,7 +1053,9 @@ class EnvertechInverterCard extends HTMLElement {
       return null;
     }
     const saved = this._lastGood.get(entityId);
-    if (saved && saved.day === day) {
+    // An entity that no longer exists must not report its last value forever.
+    const stillThere = Boolean(entityId && this._hass && this._hass.states[entityId]);
+    if (saved && saved.day === day && stillThere) {
       return saved.value;
     }
     return null;
@@ -1097,9 +1105,18 @@ class EnvertechInverterCard extends HTMLElement {
 
   async _loadDevices() {
     const hass = this._hass;
+    // A registry call that never settles would otherwise leave the card
+    // without devices until it is mounted again.
+    const within = (promise, ms) =>
+      Promise.race([
+        promise,
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error("registry call timed out")), ms);
+        }),
+      ]);
     const [entities, devices] = await Promise.all([
-      hass.callWS({ type: "config/entity_registry/list" }),
-      hass.callWS({ type: "config/device_registry/list" }),
+      within(hass.callWS({ type: "config/entity_registry/list" }), 15000),
+      within(hass.callWS({ type: "config/device_registry/list" }), 15000),
     ]);
     const grouped = new Map();
     for (const entity of entities) {
@@ -1142,7 +1159,7 @@ class EnvertechInverterCard extends HTMLElement {
         map,
         panels: [...panels.entries()]
           .sort((a, b) => a[0] - b[0])
-          .map((entry) => entry[1]),
+          .map(([index, fields]) => Object.assign({ panelIndex: index }, fields)),
       };
     });
   }

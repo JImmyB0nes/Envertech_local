@@ -46,6 +46,27 @@ def panel_sensor_keys(
     }
 
 
+def panel_setup_selection(
+    data: Mapping[str, object],
+    known: Iterable[tuple[int, str]],
+    keys: Iterable[str],
+) -> tuple[set[int], set[tuple[int, str]]]:
+    """Choose which panels to create at setup: live data first, registry second.
+
+    Returns ``(indices, keys)``. What the inverter reports now wins, so a panel
+    that was once seen but never answers again is not resurrected on every
+    restart from the entity registry. The registry is only the fallback for a
+    device that is silent at setup, which keeps the counters that survive the
+    night from losing their entities.
+    """
+    live_indices = panel_indices(data)
+    live_keys = panel_sensor_keys(data, keys)
+    if live_indices:
+        return live_indices, live_keys
+    indices = {index for index, _ in known}
+    return indices, {(index, key) for index, key in known if index in indices}
+
+
 def panel_sensor_keys_from_unique_ids(
     unique_ids: Iterable[str | None], prefix: str, keys: Iterable[str]
 ) -> set[tuple[int, str]]:

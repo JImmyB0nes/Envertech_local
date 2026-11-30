@@ -222,3 +222,21 @@ def test_bad_checksum_is_ignored() -> None:
     raw = _frame(1)
     raw[-2] ^= 0xFF
     assert protocol.parse_inverter_response(raw) == ({}, None, None)
+
+
+def test_frame_beyond_the_hardware_input_count_is_dropped() -> None:
+    """A frame with more inputs than the box can have is not half real.
+
+    Two readers on one port made the gateway answer twice over, and the two
+    replies arrived as one frame with thirteen blocks. Publishing that sums
+    unreadable energy into the lifetime counter, which is what turned into the
+    192.872 kWh jump on 29.11. The frame is dropped whole and the next poll
+    answers normally.
+    """
+    serial = "30852268"  # 2000 W hardware, four inputs
+    data, count, code = protocol.parse_inverter_response(_frame(5), serial)
+    assert data == {} and count is None and code == protocol.CONTROL_DATA_RESPONSE
+    # the same frame without a known serial is kept, because there is nothing
+    # to compare the input count against
+    assert protocol.parse_inverter_response(_frame(5))[1] == 5
+    assert protocol.parse_inverter_response(_frame(4), serial)[1] == 4
