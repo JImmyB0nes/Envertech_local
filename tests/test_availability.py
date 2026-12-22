@@ -255,3 +255,38 @@ def test_a_held_day_value_never_becomes_yesterdays(monkeypatch) -> None:
 
     clock["now"] = base + timedelta(days=1)
     assert entity.native_value == 0.0, "yesterday's day figure is not today's"
+
+
+def test_new_price_applies_while_nothing_arrives() -> None:
+    coordinator = _Coordinator({"total_energy": 100.0})
+    entity = sensor.InverterEarningsSensor(
+        coordinator, _description("EARNINGS_TYPES", "earnings_today")
+    )
+    assert entity.native_value == 0.0
+    coordinator.packet({"total_energy": 105.0})
+    assert entity.native_value == 1.5
+    coordinator.go_offline()
+    coordinator.price = 1.0
+    assert entity.native_value == 5.0
+
+
+def test_earnings_use_a_state_class_monetary_allows() -> None:
+    """Issue #28: monetary only allows ``total``; today's sum needs its reset."""
+    for description in sensor.EARNINGS_TYPES:
+        assert description.state_class == sensor.SensorStateClass.TOTAL
+    coordinator = _Coordinator({"total_energy": 100.0})
+    for key, resets in (("earnings_total", False), ("earnings_today", True)):
+        entity = sensor.InverterEarningsSensor(
+            coordinator, _description("EARNINGS_TYPES", key)
+        )
+        assert entity.native_value is not None
+        assert (entity.last_reset is not None) is resets
+
+
+def test_peak_is_stored_apart_from_the_unavailable_state() -> None:
+    coordinator = _Coordinator({"total_power": 812.0})
+    entity = sensor.InverterPeakPowerSensor(coordinator)
+    assert entity.native_value == 812.0
+    coordinator.go_offline()
+    assert not entity.available
+    assert entity.extra_restore_state_data.as_dict()["peak"] == 812.0

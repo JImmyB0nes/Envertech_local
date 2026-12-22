@@ -212,6 +212,14 @@ def test_panel_limit_follows_the_hardware_rating() -> None:
     assert power.panel_limit("30837672") == 4
 
 
+def test_panel_limit_never_cuts_real_inputs() -> None:
+    """Two inputs on an EVT800, four on an EVT1600 and an EVT1800."""
+    assert power.panel_limit("30500000") == 2
+    assert power.panel_limit("40000000") == 4
+    assert power.panel_limit("40100000") == 4
+    assert power.panel_limit("30400000") == 1
+
+
 def test_panel_limit_stays_silent_for_an_unknown_serial() -> None:
     """Without a known family the rating is only a guess.
 

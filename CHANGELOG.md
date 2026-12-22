@@ -4,6 +4,36 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.20] - 2026-12-22
+
+### Fixed
+
+- EVT800, EVT1600 and EVT1800 deliver data again. The input limit added in
+  1.5.19 was rounded down, to one input on an EVT800 and three on an EVT1600 or
+  EVT1800, so every frame of these models was dropped.
+- Inverters that push `0x1004` telemetry are read, and manual setup accepts live
+  data with a valid checksum and the matching serial when the status read stays
+  silent ([#27](https://github.com/JImmyB0nes/Envertech_local/issues/27)).
+- The earnings sensors use `state_class: total`, the only one Home Assistant
+  allows for money, and the manifest is no longer read inside the event loop
+  ([#28](https://github.com/JImmyB0nes/Envertech_local/issues/28)).
+- Total energy holds while an input is not reported for a moment. It used to
+  drop by that input's lifetime energy, which the statistics count as a reset.
+- Setup no longer waits for the power-limit read, which could delay all values
+  by more than two minutes. The limit is also read after sunrise when Home
+  Assistant was started at night. Until now it stayed unavailable until a reload.
+- Daily, monthly and yearly values and today's earnings turn over at midnight
+  while the inverter sleeps, not with its first packet in the morning.
+- A new electricity price applies to today's earnings at night as well.
+- The day's peak survives a restart while the inverter is offline.
+- A power limit the inverter does not confirm is shown as an error, not only
+  written to the log.
+
+### Changed
+
+- Requires Home Assistant 2024.12. Older releases could not load the
+  integration or open its options, although 2024.6 was stated.
+
 ## [1.5.19] - 2026-11-30
 
 ### Fixed

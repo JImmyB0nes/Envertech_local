@@ -240,3 +240,13 @@ def test_frame_beyond_the_hardware_input_count_is_dropped() -> None:
     # to compare the input count against
     assert protocol.parse_inverter_response(_frame(5))[1] == 5
     assert protocol.parse_inverter_response(_frame(4), serial)[1] == 4
+
+
+def test_pushed_telemetry_0x1004_is_read_like_a_data_reply() -> None:
+    """Issue #27: some units only push 0x1004. Its header is not documented."""
+    reply, panels, _ = protocol.parse_inverter_response(_frame(2))
+    pushed, pushed_panels, code = protocol.parse_inverter_response(_frame(2, 0x1004))
+    assert code == protocol.CONTROL_TELEMETRY
+    assert pushed_panels == panels == 2
+    assert pushed["total_energy"] == reply["total_energy"]
+    assert "emeter_type" not in pushed

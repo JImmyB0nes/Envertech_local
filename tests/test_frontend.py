@@ -298,7 +298,10 @@ def test_register_card_serves_the_module_once() -> None:
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, UrlManager
 
     frontend = load("frontend")
-    hass = SimpleNamespace()
+    async def _executor(func, *args):
+        return func(*args)
+
+    hass = SimpleNamespace(async_add_executor_job=_executor)
     hass.data = {DATA_EXTRA_MODULE_URL: UrlManager(lambda *_args: None, [])}
     calls: list[object] = []
 

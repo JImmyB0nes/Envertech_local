@@ -250,8 +250,10 @@ def panel_limit(serial: str | None) -> int | None:
     """Highest plausible number of inputs for this serial, or ``None`` if unknown.
 
     Every step table tops out at the hardware rating, and one input contributes
-    500 W, so the rating divided by that is the number of inputs the box can
-    actually have. A frame claiming more is a corrupted or concatenated reply.
+    at most 500 W, so the rating divided by that, rounded up, bounds the number
+    of inputs. Rounding down would drop every frame of the models whose inputs
+    are smaller: an EVT800 has two inputs, an EVT1600 and an EVT1800 have four.
+    A frame claiming more is a corrupted or concatenated reply.
 
     ``None`` means the serial matches no known family. Without that match the
     rating is only a guess, and guessing wrong would drop real panels, so no
@@ -259,7 +261,8 @@ def panel_limit(serial: str | None) -> int | None:
     """
     if _profile_key(serial) is None:
         return None
-    return max(1, max(watts for _code, watts in _steps(None, serial)) // PANEL_WATTS)
+    rating = max(watts for _code, watts in _steps(None, serial))
+    return -(-rating // PANEL_WATTS)
 
 
 def limit_labels(firmware: str | None = None, serial: str | None = None) -> tuple[str, ...]:

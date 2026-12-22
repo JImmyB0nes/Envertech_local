@@ -13,12 +13,12 @@ from homeassistant.util import dt as dt_util
 
 from .command import exchange, split_frames
 from .earnings import price_per_kwh
-from .panels import panel_indices
+from .panels import panel_indices, panel_value
 from .power import code_for_watts, watts_for_code
 from .protocol import (
     CONTROL_ACK,
-    CONTROL_DATA_RESPONSE,
     CONTROL_POWER_CONTROL,
+    DATA_CODES,
     ack_limit_code,
     build_inverter_break_command,
     build_inverter_powercontrol_command,
@@ -68,6 +68,9 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         self.power_limit: int | None = None
         self._power_limit_code: int | None = None
         self._command_lock = asyncio.Lock()
+        self._limit_task: asyncio.Task | None = None
+        # Last energy counter per input, and in how many packets it was seen.
+        self._panel_energy: dict[int, tuple[float, int]] = {}
 
     async def _async_update_data(self) -> dict:
         """Return latest cached stream data for coordinator consumers."""
@@ -160,7 +163,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 self.port,
                 request,
                 CONTROL_POWER_CONTROL,
-                skip_codes=(CONTROL_DATA_RESPONSE, CONTROL_ACK),
+                skip_codes=(*DATA_CODES, CONTROL_ACK),
             )
         confirmed = ack_limit_code(frame or [])
         if confirmed is not None and confirmed == code:
@@ -186,7 +189,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 self.port,
                 request,
                 CONTROL_ACK,
-                skip_codes=(CONTROL_DATA_RESPONSE,),
+                skip_codes=DATA_CODES,
             )
         code = status_limit_code(frame or [])
         if code is not None:
@@ -239,6 +242,7 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
         # reading in exactly once per packet, so a state read that happens
         # twice for the same packet cannot move a rollback streak.
         self.data_revision = getattr(self, "data_revision", 0) + 1
+        update = self._with_missing_energy(update)
         for key, val in update.items():
             self.data[key] = round(val, 2) if isinstance(val, float) else val
             self._stale_counters[key] = 0
@@ -248,10 +252,54 @@ class InverterSocketCoordinator(DataUpdateCoordinator[dict]):
                 del self._stale_counters[key]
                 self.data.pop(key, None)
         self.number_of_panels = len(panel_indices(self.data))
+        just_connected = not self.connected
         self.connected = True
         self.last_error = None
+        if just_connected and self.power_limit is None:
+            self._schedule_limit_read()
         self._reread_power_limit()
         self.async_set_updated_data(self.data)
+
+    def _with_missing_energy(self, update: dict) -> dict:
+        """Keep the lifetime total steady while an input is not reported.
+
+        The total is the sum over the inputs in one packet. An input that drops
+        out for a moment would lower it by that input's whole lifetime energy.
+        Home Assistant reads that as a counter reset and books the energy a
+        second time once the input is back. Only an input seen in several
+        packets is held, so one corrupt packet cannot stick to the total.
+        """
+        if "total_energy" not in update:
+            return update
+        present = panel_indices(update)
+        for index in present:
+            energy = panel_value(update, index, "energy")
+            if isinstance(energy, (int, float)):
+                seen = self._panel_energy.get(index, (0.0, 0))[1]
+                self._panel_energy[index] = (float(energy), seen + 1)
+        held = sum(
+            energy
+            for index, (energy, seen) in self._panel_energy.items()
+            if index not in present and seen >= STALE_PACKET_LIMIT
+        )
+        if not held:
+            return update
+        return {**update, "total_energy": round(update["total_energy"] + held, 2)}
+
+    @callback
+    def _schedule_limit_read(self) -> None:
+        """Read the power limit in the background once the inverter is there.
+
+        The read may need minutes, and an inverter that was asleep when Home
+        Assistant started has to be asked again after sunrise.
+        """
+        if self._entry is None or (self._limit_task and not self._limit_task.done()):
+            return
+        self._limit_task = self._entry.async_create_background_task(
+            self.hass,
+            self.async_read_power_limit(),
+            f"envertech_inverter_limit_{self.sn}",
+        )
 
     def _firmware(self) -> str | None:
         """Firmware string from the live stream, once a data frame has arrived."""
