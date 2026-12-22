@@ -96,6 +96,7 @@ One TCP read can contain several frames in a row. The length in bytes 1–2 spli
 | --- | --- | --- | --- |
 | `0x1077` | 4215 | Request | Ask for data |
 | `0x1051` | 4177 | Reply | Data frame, one block per input |
+| `0x1004` | 4100 | Push | Telemetry some units send on their own (issue #27). Read with the input blocks of `0x1051`; its header is not documented |
 | `0x1041` | 4161 | Request | Status on a new connection, otherwise end the connection |
 | `0x1006` | 4102 | Reply | Status, 32 bytes. Byte 14 is the limit code |
 | `0x1137` | 4407 | Request | Write a limit. One payload byte, the code. The script does not send this |

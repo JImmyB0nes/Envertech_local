@@ -22,6 +22,9 @@ CONTROL_BREAK = 4161
 CONTROL_POWER_CONTROL = 4407
 CONTROL_DATA_RESPONSE = 4177
 CONTROL_ACK = 4102
+# Telemetry some units push on their own (0x1004). Same input blocks as 0x1051.
+CONTROL_TELEMETRY = 4100
+DATA_CODES = (CONTROL_DATA_RESPONSE, CONTROL_TELEMETRY)
 
 END_BYTE = 0x16
 CHECKSUM_SALT = 85
@@ -148,6 +151,11 @@ def build_inverter_powercontrol_command(current_id_hex: str, level: int) -> byte
     )
 
 
+def frame_serial(raw: bytes | bytearray | list[int]) -> str:
+    """Inverter id of a frame as 8 uppercase hex characters."""
+    return bytes(raw[6:10]).hex().upper()
+
+
 def _frame_code(raw: list[int], index: int, control_code: int) -> int | None:
     """Return one code byte when the frame is long enough and has that control code."""
     if not raw or len(raw) <= index:
@@ -268,7 +276,7 @@ def parse_inverter_response(
     data: dict[str, object] = {}
     number_of_panels: int | None = None
 
-    if control_code == CONTROL_DATA_RESPONSE:
+    if control_code in DATA_CODES:
         number_of_panels = (len(raw) - 22) // 32
         blocks: list[tuple[int, dict[str, object]]] = []
         for i in range(number_of_panels):
@@ -330,11 +338,16 @@ def parse_inverter_response(
                 )
                 data[f"total_{key}"] = round(total, 2)
 
-        data["firmware_version"] = f"{raw[10]}/{raw[12]}"
-
-        data["emeter_type"] = raw[14]
-        data["mi_phase"] = raw[15]
-        data["anti_backfeed_enabled"] = raw[16] == 1
+        if control_code == CONTROL_DATA_RESPONSE:
+            data["firmware_version"] = f"{raw[10]}/{raw[12]}"
+            data["emeter_type"] = raw[14]
+            data["mi_phase"] = raw[15]
+            data["anti_backfeed_enabled"] = raw[16] == 1
+        elif blocks:
+            # Only the input blocks of 0x1004 are known, not its header. Every
+            # block repeats the firmware in bytes 4 and 5.
+            base = 20 + blocks[0][0] * 32
+            data["firmware_version"] = f"{raw[base + 4]}/{raw[base + 5]}"
 
     elif control_code == CONTROL_ACK:
         data = {}

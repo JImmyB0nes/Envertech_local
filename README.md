@@ -113,7 +113,7 @@ The integration is listed in the HACS default catalog as `envertech_inverter`. I
 2. Copy `custom_components/envertech_inverter` into `<config>/custom_components/` of your Home Assistant installation.
 3. **Restart** Home Assistant.
 
-Requires Home Assistant **2024.6.0** or newer.
+Requires Home Assistant **2024.12.0** or newer.
 
 ## ⚙️ Configuration
 
@@ -205,8 +205,8 @@ These sensors belong to the device. Their names are translated (English, German,
 | 📆 | Yearly energy | `energy_yearly` | kWh | `energy` | `total_increasing` | Energy in the current year |
 | 🧠 | Firmware version | `firmware_version` | – | – | – | *Diagnostic* entity, format `x/y` |
 | 🔝 | Peak power today | `peak_power_daily` | W | `power` | `measurement` | Highest total power since local midnight |
-| 💶 | Total earnings | `earnings_total` | currency | `monetary` | `total_increasing` | Lifetime energy × price |
-| 💶 | Earnings today | `earnings_today` | currency | `monetary` | `total_increasing` | Daily energy × price |
+| 💶 | Total earnings | `earnings_total` | currency | `monetary` | `total` | Lifetime energy × price |
+| 💶 | Earnings today | `earnings_today` | currency | `monetary` | `total` | Daily energy × price |
 | 🎚️ | Maximum power | `max_power` | W | `power` | `measurement` | Active output cap read from the inverter |
 | 📊 | Power utilisation | `power_percentage` | % | `power_factor` | `measurement` | Current power relative to the cap |
 | 🔌 | Energy meter type | `emeter_type` | – | – | – | *Diagnostic*, disabled by default |

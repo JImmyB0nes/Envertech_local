@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import logging
-
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -14,8 +13,6 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DEVICE_NAME, DOMAIN, MANUFACTURER
 from .coordinator import InverterSocketCoordinator
 from .power import device_model, limit_labels, limit_options, watts_from_label
-
-_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -66,22 +63,14 @@ class PowerLimitSelect(
         return f"{self.coordinator.power_limit} W"
 
     async def async_select_option(self, option: str) -> None:
-        """Apply a new limit and only report success when it is confirmed."""
+        """Apply a new limit. Raise when the inverter does not confirm it."""
         watts = watts_from_label(option)
         if watts not in limit_options(self._firmware(), self._serial()):
-            _LOGGER.error("Unsupported power limit option %r", option)
-            return
-        if await self.coordinator.async_set_power_limit(watts):
-            self.async_write_ha_state()
-        else:
-            _LOGGER.error(
-                "Power limit %s was not confirmed by the inverter", option
+            raise HomeAssistantError(f"Unsupported power limit option {option!r}")
+        if not await self.coordinator.async_set_power_limit(watts):
+            raise HomeAssistantError(
+                f"Power limit {option} was not confirmed by the inverter"
             )
-
-    async def async_added_to_hass(self) -> None:
-        """Read the current limit so the dropdown starts populated."""
-        await super().async_added_to_hass()
-        await self.coordinator.async_read_power_limit()
         self.async_write_ha_state()
 
     @property

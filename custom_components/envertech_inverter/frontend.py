@@ -64,7 +64,9 @@ async def async_register_card(hass: HomeAssistant) -> None:
             )
         except RuntimeError:
             _LOGGER.debug("Envertech card path is already registered")
-        add_extra_js_url(hass, card_url(integration_version()))
+        # Reading the manifest is file I/O, which must not run in the event loop.
+        version = await hass.async_add_executor_job(integration_version)
+        add_extra_js_url(hass, card_url(version))
         hass.data[_FLAG] = True
 
     await _attempt()

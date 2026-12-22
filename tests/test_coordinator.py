@@ -86,6 +86,10 @@ def _make_coordinator() -> object:
     coord.sn = "12345678"
     coord.data = {}
     coord._stale_counters = {}
+    coord._panel_energy = {}
+    coord._entry = None
+    coord._limit_task = None
+    coord.power_limit = None
     coord.number_of_panels = 0
     coord.connected = False
     coord.last_error = None
@@ -172,3 +176,45 @@ def test_known_serial_decodes_the_limit_before_firmware() -> None:
     assert large.power_limit == 2000
     large._handle_data({"firmware_version": "127/125", "total_power": 1.0})
     assert large.power_limit == 2000
+
+
+def _energy(*values: float | None) -> dict:
+    """One packet; ``None`` is an input the inverter does not report."""
+    data: dict = {f"{i}_energy": v for i, v in enumerate(values) if v is not None}
+    data["total_energy"] = sum(v for v in values if v is not None)
+    return data
+
+
+def test_total_energy_holds_while_an_input_is_missing() -> None:
+    """A gap must not look like a counter reset, which books the energy twice."""
+    coord = _make_coordinator()
+    for _ in range(3):
+        coord._handle_data(_energy(100.0, 200.0))
+    for _ in range(5):
+        coord._handle_data(_energy(101.0, None))
+        assert coord.data["total_energy"] == 301.0
+    coord._handle_data(_energy(101.0, 201.0))
+    assert coord.data["total_energy"] == 302.0
+
+
+def test_an_input_seen_once_does_not_stick_to_the_total() -> None:
+    coord = _make_coordinator()
+    coord._handle_data(_energy(100.0, 99999.0))
+    coord._handle_data(_energy(100.0, None))
+    assert coord.data["total_energy"] == 100.0
+
+
+def test_limit_is_read_again_after_a_night_start() -> None:
+    coord = _make_coordinator()
+    calls: list[int] = []
+    coord._schedule_limit_read = lambda: calls.append(1)
+    coord._handle_data(_energy(1.0))
+    coord._handle_data(_energy(1.0))
+    assert len(calls) == 1, "once per connection, not per packet"
+    coord._handle_disconnect(None)
+    coord._handle_data(_energy(1.0))
+    assert len(calls) == 2
+    coord.power_limit = 2000
+    coord._handle_disconnect(None)
+    coord._handle_data(_energy(1.0))
+    assert len(calls) == 2

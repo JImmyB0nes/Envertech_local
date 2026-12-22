@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import ipaddress
 import logging
 
@@ -11,7 +13,7 @@ from homeassistant.components import network
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, CONF_UNIQUE_ID
 from homeassistant.data_entry_flow import FlowResult
 
-from .command import exchange
+from .command import exchange, split_frames
 from .const import (
     CONF_POLL_INTERVAL,
     CONF_PRICE_PER_KWH,
@@ -26,9 +28,14 @@ from .const import (
 from .discovery import discover_devices
 from .protocol import (
     CONTROL_ACK,
-    CONTROL_DATA_RESPONSE,
+    DATA_CODES,
+    build_inverter_break_command,
+    build_inverter_request,
     build_inverter_status_request,
+    frame_serial,
+    parse_inverter_response,
 )
+from .stream import stream_inverter
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -132,10 +139,47 @@ PROBE_ATTEMPTS = 3
 PROBE_CONNECT_TIMEOUT = 3.0
 PROBE_RESPONSE_TIMEOUT = 3.0
 PROBE_RETRY_DELAY = 0.5
+PROBE_DATA_TIMEOUT = 15.0
+
+
+async def _probe_live_data(ip: str, port: int, serial: str) -> bool:
+    """True when the live stream delivers a data frame of this very inverter.
+
+    Some units never answer the status read but do send data (issue #27). This
+    opens the same stream the integration uses later, so a pass here means the
+    entities will get values.
+    """
+
+    def _parse(raw: list[int]) -> dict:
+        if frame_serial(raw) != serial:
+            return {}
+        return parse_inverter_response(raw, serial)[0]
+
+    async def _first_frame() -> bool:
+        stream = stream_inverter(
+            ip,
+            port,
+            serial,
+            build_request=build_inverter_request,
+            build_break=build_inverter_break_command,
+            parse=_parse,
+            split=split_frames,
+            connect_timeout=PROBE_CONNECT_TIMEOUT,
+        )
+        async with contextlib.aclosing(stream):
+            async for _data in stream:
+                return True
+        return False
+
+    try:
+        return await asyncio.wait_for(_first_frame(), timeout=PROBE_DATA_TIMEOUT)
+    except (OSError, TimeoutError):
+        _LOGGER.debug("No live data from %s:%s", ip, port, exc_info=True)
+        return False
 
 
 async def probe_inverter(ip: str, port: int, serial: str) -> bool:
-    """True when a fresh status read is answered.
+    """True when a fresh status read is answered or live data arrives.
 
     A few short tries rather than one: the status opcode answers on only part
     of the fresh connections (see :mod:`.command`), so a single quiet attempt
@@ -152,7 +196,7 @@ async def probe_inverter(ip: str, port: int, serial: str) -> bool:
             port,
             request,
             CONTROL_ACK,
-            skip_codes=(CONTROL_DATA_RESPONSE,),
+            skip_codes=DATA_CODES,
             connect_timeout=PROBE_CONNECT_TIMEOUT,
             response_timeout=PROBE_RESPONSE_TIMEOUT,
             retries=PROBE_ATTEMPTS,
@@ -161,7 +205,9 @@ async def probe_inverter(ip: str, port: int, serial: str) -> bool:
     except Exception:
         _LOGGER.debug("Inverter probe failed for %s:%s", ip, port, exc_info=True)
         return False
-    return frame is not None
+    if frame is not None:
+        return True
+    return await _probe_live_data(ip, port, serial.upper())
 
 
 PORT_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))

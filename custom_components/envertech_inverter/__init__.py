@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, CONF_UNIQUE_ID, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_change
 
 from .const import (
     CONF_POLL_INTERVAL,
@@ -47,6 +49,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.async_start(entry)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
+    @callback
+    def _async_new_day(_now: datetime) -> None:
+        """Refresh at midnight, when a sleeping inverter sends nothing."""
+        coordinator.async_update_listeners()
+
+    entry.async_on_unload(
+        async_track_time_change(hass, _async_new_day, hour=0, minute=0, second=0)
+    )
     return True
 
 

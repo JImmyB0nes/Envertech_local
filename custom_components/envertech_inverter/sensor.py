@@ -26,7 +26,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -196,14 +196,14 @@ EARNINGS_TYPES: tuple[SensorEntityDescription, ...] = (
     SensorEntityDescription(
         key="earnings_total",
         translation_key="earnings_total",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         device_class=SensorDeviceClass.MONETARY,
         suggested_display_precision=2,
     ),
     SensorEntityDescription(
         key="earnings_today",
         translation_key="earnings_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         device_class=SensorDeviceClass.MONETARY,
         suggested_display_precision=2,
     ),
@@ -233,7 +233,10 @@ def _is_cumulative(description: SensorEntityDescription) -> bool:
     night. Instantaneous values (power, voltage, temperature) are not
     cumulative and are correctly marked unavailable instead.
     """
-    return description.state_class == SensorStateClass.TOTAL_INCREASING
+    return description.state_class in (
+        SensorStateClass.TOTAL_INCREASING,
+        SensorStateClass.TOTAL,
+    )
 
 PANEL_KEYS = tuple(description.key for description in SENSOR_TYPES)
 PANEL_DESCRIPTIONS = {description.key: description for description in SENSOR_TYPES}
@@ -464,13 +467,22 @@ class InverterPeakPowerSensor(
         """Restore the peak so a restart does not silently zero it."""
         await super().async_added_to_hass()
         last_state = await self.async_get_last_state()
-        if not last_state:
-            return
-        try:
-            self._peak = float(last_state.state)
-        except (TypeError, ValueError):
-            self._peak = None
-        self._peak_date = last_state.attributes.get("peak_date")
+        if last_state:
+            try:
+                self._peak = float(last_state.state)
+            except (TypeError, ValueError):
+                self._peak = None
+            self._peak_date = last_state.attributes.get("peak_date")
+        if self._peak is None and (extra := await self.async_get_last_extra_data()):
+            stored = extra.as_dict()
+            if isinstance(stored.get("peak"), (int, float)):
+                self._peak = float(stored["peak"])
+                self._peak_date = stored.get("peak_date")
+
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData:
+        """Peak kept apart from the state, which is unavailable while offline."""
+        return RestoredExtraData({"peak": self._peak, "peak_date": self._peak_date})
 
     def _current_power(self) -> float | None:
         if self._module_index is None:
@@ -527,6 +539,7 @@ class InverterEarningsSensor(
         self._low_reads = 0
         self._last_value: float | None = None
         self._computed_revision: int | None = None
+        self._last_energy: float | None = None
 
     async def async_added_to_hass(self) -> None:
         """Keep the daily earnings offset across restarts."""
@@ -593,14 +606,29 @@ class InverterEarningsSensor(
             if reset is not None:
                 self._last_reset = reset
             if energy is not None:
-                self._last_value = earnings_from_energy(energy, price)
+                self._last_energy = energy
         elif self._period_marker is not None and (
             period_marker_for("energy_daily", dt_util.now()) != self._period_marker
         ):
             # Same rule as the period energy sensors: yesterday's earnings are
             # not today's, so a held value is cleared when the day turns over.
-            self._last_value = 0.0
+            # The reset moves along, otherwise the statistics would read the
+            # drop to zero as money lost.
+            self._last_energy = 0.0
+            midnight = dt_util.start_of_local_day()
+            if self._last_reset is None or self._last_reset < midnight:
+                self._last_reset = midnight
+        # Priced on every read, so a new price also applies while nothing arrives.
+        if self._last_energy is not None:
+            self._last_value = earnings_from_energy(self._last_energy, price)
         return self._last_value
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Start of the current day's sum. The lifetime sum never resets."""
+        if self.entity_description.key == "earnings_total":
+            return None
+        return self._last_reset
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -608,8 +636,6 @@ class InverterEarningsSensor(
         if self.entity_description.key != "earnings_total":
             attrs["offset"] = self._offset
             attrs["period_marker"] = self._period_marker
-        if self._last_reset is not None:
-            attrs["last_reset"] = dt_util.as_local(self._last_reset).isoformat()
         return attrs
 
     @property
