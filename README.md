@@ -1,31 +1,31 @@
 <p align="center">
-  <img src="custom_components/envertech_inverter/brand/icon.png" alt="Envertech Local icon" width="128">
-</p>
-
-<h1 align="center">Envertech Local for Home Assistant</h1>
-
-<p align="center">
-  <strong>Live power, yield and earnings from your Envertech micro-inverters. Local TCP only. Nothing leaves your LAN.</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg?logo=homeassistantcommunitystore&logoColor=white" alt="HACS Custom"></a>
-  <a href="https://github.com/JImmyB0nes/Envertech_local/releases/latest"><img src="https://img.shields.io/github/v/release/JImmyB0nes/Envertech_local?sort=semver" alt="Latest release"></a>
-  <a href="https://github.com/JImmyB0nes/Envertech_local/releases/latest/download/envertech_inverter.zip"><img src="https://img.shields.io/github/downloads/JImmyB0nes/Envertech_local/total?color=green" alt="Downloads"></a>
-  <a href="https://git.jimmybones.de/jimmybones/Envertech_local"><img src="https://img.shields.io/badge/mirror-forgejo-blue?logo=forgejo" alt="Forgejo mirror"></a>
-  <img src="https://komarev.com/ghpvc/?username=JImmyB0nes&repo=Envertech_local&label=README%20views&color=007ec6&style=flat" alt="README views">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/JImmyB0nes/Envertech_local" alt="License: MIT"></a>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/JImmyB0nes/Envertech_local/main/docs/brand/banner-narrow-dark.svg">
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/JImmyB0nes/Envertech_local/main/docs/brand/banner-narrow-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/JImmyB0nes/Envertech_local/main/docs/brand/banner-dark.svg">
+    <img src="https://raw.githubusercontent.com/JImmyB0nes/Envertech_local/main/docs/brand/banner-light.svg" alt="Envertech Local. Power, yield and earnings from Envertech microinverters in Home Assistant, read over local TCP." width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="#-features">Features</a> ·
+  <a href="https://github.com/JImmyB0nes/Envertech_local/releases/latest"><img src="https://img.shields.io/github/v/release/JImmyB0nes/Envertech_local?style=flat-square&labelColor=2b2e36&color=ff6a33&label=release" alt="Latest release"></a>
+  <a href="https://github.com/JImmyB0nes/Envertech_local/releases"><img src="https://img.shields.io/github/downloads/JImmyB0nes/Envertech_local/total?style=flat-square&labelColor=2b2e36&color=ff6a33&label=downloads" alt="Release downloads"></a>
+  <img src="https://img.shields.io/badge/Home%20Assistant-integration-ff6a33?style=flat-square&labelColor=2b2e36&logo=homeassistant&logoColor=white" alt="Home Assistant: integration">
+  <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-custom-ff6a33?style=flat-square&labelColor=2b2e36" alt="HACS: custom"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6a33?style=flat-square&labelColor=2b2e36" alt="license: MIT"></a>
+  <a href="https://git.jimmybones.de/jimmybones/Envertech_local"><img src="https://img.shields.io/badge/mirror-Forgejo-ff6a33?style=flat-square&labelColor=2b2e36&logo=forgejo&logoColor=white" alt="mirror: Forgejo"></a>
+  <img src="https://komarev.com/ghpvc/?username=JImmyB0nes&repo=Envertech_local&label=views&color=ff6a33&style=flat-square" alt="README views">
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
   <a href="#supported-models">Models</a> ·
-  <a href="#-installation">Installation</a> ·
-  <a href="#%EF%B8%8F-configuration">Configuration</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#configuration">Configuration</a> ·
   <a href="#dashboard-card">Dashboard card</a> ·
-  <a href="#-sensors">Sensors</a> ·
-  <a href="#-energy-dashboard">Energy Dashboard</a> ·
-  <a href="#%EF%B8%8F-troubleshooting">Troubleshooting</a>
+  <a href="#sensors">Sensors</a> ·
+  <a href="#energy-dashboard">Energy Dashboard</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
 <p align="center">
@@ -46,26 +46,26 @@ The integration supports every micro-inverter family EnverView 4.1.23 can limit.
 
 ---
 
-## ✨ Features
+## Features
 
-- 🏠 **100 % local**: a persistent TCP connection to the inverter (default port `14889`), polled every 5 seconds (adjustable: 5/10/30 s)
-- 🔍 **Automatic discovery** of inverters on your network (UDP broadcast), with a manual setup option as fallback
-- ⚡ **Per-panel live values**: DC input voltage, power, energy, temperature, grid voltage and grid frequency
-- 🏡 **System totals**: total power and lifetime energy
-- 📅 **Daily / monthly / yearly energy** sensors that survive restarts
-- 📈 **Energy Dashboard ready**: all energy sensors use `device_class: energy` and `state_class: total_increasing`
-- 🔝 **Peak power today**, for the inverter and for each panel, reset at local midnight
-- 🏷️ **Every EnverView limit family**: EVT350 through EVT2500, recognised from the serial number. The list is in [Supported models](#supported-models)
-- 🎚️ **Power limit**: read and set the output cap. Each model has its own steps
-- 💶 **Earnings** from produced energy and a price you set (currency from Home Assistant)
-- 🟢 **Online** status for automations
-- 🗂️ **Dashboard card** installed with the integration (no extra HACS cards). Several inverters open on a combined overview
-- 🌍 Translations: **English, German and Polish**
-- 🧩 Installable via **HACS**, with no YAML to write
+- **100 % local**: a persistent TCP connection to the inverter (default port `14889`), polled every 5 seconds (adjustable: 5/10/30 s)
+- **Automatic discovery** of inverters on your network (UDP broadcast), with a manual setup option as fallback
+- **Per-panel live values**: DC input voltage, power, energy, temperature, grid voltage and grid frequency
+- **System totals**: total power and lifetime energy
+- **Daily / monthly / yearly energy** sensors that survive restarts
+- **Energy Dashboard ready**: all energy sensors use `device_class: energy` and `state_class: total_increasing`
+- **Peak power today**, for the inverter and for each panel, reset at local midnight
+- **Every EnverView limit family**: EVT350 through EVT2500, recognised from the serial number. The list is in [Supported models](#supported-models)
+- **Power limit**: read and set the output cap. Each model has its own steps
+- **Earnings** from produced energy and a price you set (currency from Home Assistant)
+- **Online** status for automations
+- **Dashboard card** installed with the integration (no extra HACS cards). Several inverters open on a combined overview
+- Translations: **English, German and Polish**
+- Installable via **HACS**, with no YAML to write
 
 <a id="supported-models"></a>
 
-## 🏷️ Supported models
+## Supported models
 
 Envertech does not put a model name on the wire. EnverView 4.1.23 picks the limit table from the serial number: the **first digit** and the **third digit**. `30852268` is `3` and `8`, so it is an EVT2000SE. `30719248` is `3` and `7`, so it is an EVT1000. `0x00` is always the top step of that family.
 
@@ -95,7 +95,7 @@ EnverView also shows other product names, including EVT150, EVT200, EVT300 and E
 
 The overview card scales each inverter to the rated power in this table. One EVT1000 and three EVT2000SE add up to 7000 W. Each panel bar stays 500 W.
 
-## 📦 Installation
+## Installation
 
 ### HACS (recommended)
 
@@ -115,7 +115,7 @@ The integration is listed in the HACS default catalog as `envertech_inverter`. I
 
 Requires Home Assistant **2024.12.0** or newer.
 
-## ⚙️ Configuration
+## Configuration
 
 The integration is set up entirely in the UI through a config flow:
 
@@ -143,7 +143,7 @@ Each inverter has its own options. Open **Settings → Devices & services → En
 
 <a id="dashboard-card"></a>
 
-## 🗂️ Dashboard card
+## Dashboard card
 
 The integration ships its own Lovelace card. No extra cards from HACS. After you update and restart Home Assistant, open a dashboard, choose **Add card** and pick **Envertech Inverter**.
 
@@ -171,11 +171,11 @@ type: custom:envertech-inverter-card
 
 The device page has a **Power limit** dropdown. Choosing a value writes that cap to the inverter and shows it only after the inverter confirms the new limit. The steps are the row for that serial in [Supported models](#supported-models). **Maximum power** and **Power utilisation** show the active cap and how much of it the inverter is using. The overview row shows the same cap next to the model name.
 
-## 📊 Sensors
+## Sensors
 
 The integration creates **one device per config entry** (`Envertech API <serial>`, manufacturer *JimmyBones*). The device model is the name from [Supported models](#supported-models). The firmware version is shown as the device's software version.
 
-### ⚡ Per panel / module
+### Per panel / module
 
 These are created for every input the inverter reports. The name follows the language of Home Assistant. In English the first input is **Input 1 power**, in German **Eingang 1 Leistung**, in Polish **Moc wejścia 1**. A new entity id is built from the device name. With Home Assistant set to English it looks like `sensor.envertech_api_<serial>_input_1_power`. An entity that already exists keeps its current id. A second inverter gets a numeric suffix when two ids would otherwise match.
 
@@ -192,7 +192,7 @@ These are created for every input the inverter reports. The name follows the lan
 
 Every per-panel sensor also has a `serial_number` attribute containing the module serial.
 
-### 🏡 Inverter / system
+### Inverter / system
 
 These sensors belong to the device. Their names are translated (English, German, Polish). With Home Assistant set to English, the entity IDs look like `sensor.envertech_api_<serial>_total_power`.
 
@@ -218,7 +218,7 @@ Numbers are rounded to 2 decimal places. The **daily/monthly/yearly** sensors ar
 
 > The integration does **not** provide per-panel current (A), per-panel AC power or MPPT-specific values, because the inverter's local protocol doesn't report them.
 
-## 📈 Energy Dashboard
+## Energy Dashboard
 
 1. Open **Settings → Dashboards → Energy**.
 2. Under **Solar panels**, click **Add solar production**.
@@ -226,7 +226,7 @@ Numbers are rounded to 2 decimal places. The **daily/monthly/yearly** sensors ar
 
 Use *Total energy* rather than the daily/monthly/yearly sensors. The Energy Dashboard does its own period calculations. The period sensors are meant for cards and automations.
 
-## 🛠️ Troubleshooting
+## Troubleshooting
 
 <details>
 <summary><strong>Setup fails with “500 Internal Server Error / Der Konfigurationsfluss konnte nicht geladen werden”</strong></summary>
@@ -309,21 +309,27 @@ logger:
 You can also use **Settings → Devices & services → Envertech Local → ⋮ → Enable debug logging**, reproduce the problem and then disable it again to download the log.
 </details>
 
-## 🔧 Other hardware
+## Other hardware
 
 The local TCP port `14889` is what this integration speaks. The model list above is every limit family from EnverView 4.1.23. An EnverBridge or a monitor uses a different conversation and is not covered.
 
 Does a serial fall outside the table, or does a frame look different? Please [open an issue](https://github.com/JImmyB0nes/Envertech_local/issues) and include the serial number, the firmware version and, if possible, anonymized debug logs.
 
-## 🤝 Contributing
+## Contributing
 
 Bug reports, ideas and pull requests are welcome:
 
-- 🐛 [Report an issue](https://github.com/JImmyB0nes/Envertech_local/issues)
-- 🔀 [Open a pull request](https://github.com/JImmyB0nes/Envertech_local/pulls)
-- ✅ Run the unit tests locally with `pip install pytest && pytest -q`. They do not need Home Assistant. GitHub Actions runs the HACS and hassfest checks on every push and pull request. The unit tests stay local.
-- ⭐ Star the repository if you find it useful
+- [Report an issue](https://github.com/JImmyB0nes/Envertech_local/issues)
+- [Open a pull request](https://github.com/JImmyB0nes/Envertech_local/pulls)
+- Run the unit tests locally with `pip install pytest && pytest -q`. They do not need Home Assistant. GitHub Actions runs the HACS and hassfest checks on every push and pull request. The unit tests stay local.
+- Star the repository if you find it useful
 
-## license
+## License
 
 Released under the [MIT License](LICENSE).
+
+---
+
+<p align="center">
+  <sub><a href="https://jimmybones.de">jimmybones.de</a> · <a href="https://github.com/JImmyB0nes">More projects by JImmyB0nes</a></sub>
+</p>
